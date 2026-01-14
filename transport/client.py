@@ -9,13 +9,14 @@ class InferenceClient:
         # 使用 Session 可以保持 TCP 连接复用，比每次 request 都新建连接要快
         self.session = requests.Session()
 
-    def predict(self, image, instruction, robot_state):
+    def predict(self, image_main, image_wrist, instruction, robot_state):
         """
         构造数据包并发送 HTTP POST 请求
         """
         # 1. 准备数据负载
         payload = {
-            "image": image,
+            "image_main": image_main,
+            "image_wrist": image_wrist,
             "instruction": instruction,
             "state": robot_state
         }
@@ -30,7 +31,7 @@ class InferenceClient:
                 self.url, 
                 data=data_bytes, 
                 headers={'Content-Type': 'application/octet-stream'},
-                timeout=2.0  # 设置2秒超时，防止机械臂卡死
+                timeout=10.0  # 设置2秒超时，防止机械臂卡死
             )
 
             # 4. 检查状态码
