@@ -1,5 +1,6 @@
 # server_main.py
 from transport.server import HTTPServer
+from inference.mantis_engine import MantisEngine
 import numpy as np
 
 # 模拟一个 VLA 模型类
@@ -11,7 +12,16 @@ class MockVLAModel:
         # 返回一个假动作
         return {"action": np.random.rand(7), "status": "ok"}
 
-if __name__ == "__main__":
-    engine = MockVLAModel()
+def main():
+    engine = MantisEngine(
+        model_path="/data1/cyy/models/Yysrc/LIBERO-Spatial",  # 替换为实际路径
+        norm_file_path="/data1/cyy/piper-vla/inference/mantis_models/norm_stats.json"  # 替换为实际路径
+    )
+    engine.load_model()
+    engine.warmup()
+    
     server = HTTPServer(port=8000, inference_engine=engine)
     server.run()
+
+if __name__ == "__main__":
+    main()
