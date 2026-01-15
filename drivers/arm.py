@@ -79,13 +79,13 @@ class PiperArm(ArmBase):
         g = gmsg.gripper_state  
 
         stroke_mm = g.grippers_angle * 1e-3     # 0.001 mm -> mm
-        effort_Nm = g.grippers_effort * 1e-3    # 0.001 -> Nm (按你之前注释)
-        status_code = getattr(g, "_status_code")  # dump 里就是 _status_code
+        effort_Nm = g.grippers_effort * 1e-3    # 0.001 -> Nm 
+        status_code = getattr(g, "_status_code")  
         foc_status_obj = g.foc_status
 
-        smsg = self.driver.GetArmStatus()  # ArmStatus
+        smsg = self.driver.GetArmStatus()  
         ts_status: Optional[float] = smsg.time_stamp
-        s = smsg.arm_status  # ArmMsgFeedbackStatus
+        s = smsg.arm_status 
 
         ctrl_mode = _enum_to_name(s._ctrl_mode)
         arm_status = _enum_to_name(s._arm_status)
