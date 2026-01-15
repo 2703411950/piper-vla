@@ -31,7 +31,7 @@ class InferenceClient:
                 self.url, 
                 data=data_bytes, 
                 headers={'Content-Type': 'application/octet-stream'},
-                timeout=10.0  # 设置2秒超时，防止机械臂卡死
+                timeout=100.0  # 设置2秒超时，防止机械臂卡死
             )
 
             # 4. 检查状态码

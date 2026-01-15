@@ -19,7 +19,6 @@ def main():
 
     print("Sending request...")
     start_time = time.time()
-
     result = client.predict(fake_image_main, fake_image_wrist, fake_task, fake_state)
 
     cost = (time.time() - start_time) * 1000
