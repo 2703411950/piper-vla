@@ -1,117 +1,154 @@
 from base import ArmBase
-from piper_sdk import *
-from typing import Dict,Any,Optional,List
+from piper_sdk.piper_sdk.interface.piper_interface_v2 import C_PiperInterface_V2
+from piper_sdk.piper_sdk.utils.logger_mag import LogLevel
+from typing import Dict, Any, Optional, List
 import math
 
+
+def _enum_to_name(x: Any) -> Any:
+    # Enum => .name, 否则原样返回
+    return getattr(x, "name", x)
+
+
+def _obj_bool_dict(obj: Any) -> Optional[Dict[str, bool]]:
+    # foc_status / err_status 这种对象：转成 {field: bool}
+    if obj is None:
+        return None
+    d = getattr(obj, "__dict__", None)
+    if isinstance(d, dict):
+        out = {}
+        for k, v in d.items():
+            if isinstance(v, bool):
+                out[k] = v
+        return out
+    return None
+
+
 class PiperArm(ArmBase):
-    def __init__(self,driver):
-        self.driver=driver
+    def __init__(self, name: str, enable_for_sampling: bool = False, set_can_ctrl_mode: bool = False):
+        self.name = name
+        self.driver = C_PiperInterface_V2(
+            can_name="can0",
+            judge_flag=True,
+            can_auto_init=True,
+            logger_level=LogLevel.WARNING,
+        )
+        self._connected = False
+        self._enabled = False
 
-    def get_state(self)->Dict[str,Any]:
-        """
-        Returns
-        -------
-        state : Dict[str, Any]
-            标准化状态字典，字段如下：
+        self.driver.ConnectPort(can_init=False, piper_init=True, start_thread=True)
+        self._connected = True
 
-            - ts: Optional[float]
-                本次状态快照的统一时间戳（秒）。
-                取 ts_joint 与 ts_gripper 中较新的一个（max）。
-                *注意*：关节与夹爪来自不同 CAN 消息，时间戳可能不完全一致。
+        if set_can_ctrl_mode:
+            self.driver.ModeCtrl(ctrl_mode=0x01, move_mode=0x01, move_spd_rate_ctrl=30, is_mit_mode=0x00)
 
-            - ts_joint: Optional[float]
-                关节角反馈消息的时间戳（秒），来自 GetArmJointMsgs().time_stamp。
+        if enable_for_sampling:
+            self.driver.EnableArm(motor_num=7, enable_flag=0x02)
+            self._enabled = True
 
-            - ts_gripper: Optional[float]
-                夹爪反馈消息的时间戳（秒），来自 GetArmGripperMsgs().time_stamp。
+        print("connect:", self.driver.get_connect_status())
+        print("isOk:", self.driver.isOk())
+        print("can_fps:", self.driver.GetCanFps())
 
-            - joint_pos: List[float]
-                6 个关节角，单位：弧度 (rad)。
-                顺序：[j1, j2, j3, j4, j5, j6]
-                由 SDK 的 0.001 度反馈转换而来：
-                    joint_deg = raw * 1e-3 (deg)
-                    joint_rad = deg * pi / 180
+    def get_state(self) -> Dict[str, Any]:
+        DEG2RAD = math.pi / 180.0
 
-            - joint_pos_deg: List[float]
-                6 个关节角，单位：度 (deg)。
+        # ===== Joint =====
+        jmsg = self.driver.GetArmJointMsgs()  # ArmJoint
+        ts_joint: Optional[float] = jmsg.time_stamp
+        j = jmsg.joint_state  # ArmMsgFeedBackJointStates (确定存在)
+        joint_raw_mdeg = [j.joint_1, j.joint_2, j.joint_3, j.joint_4, j.joint_5, j.joint_6]  # 0.001 deg
+        joint_deg = [v * 1e-3 for v in joint_raw_mdeg]
+        joint_rad = [d * DEG2RAD for d in joint_deg]
 
-            - gripper: Dict[str, Any]
-                夹爪状态字典：
-                - stroke_mm: float
-                    夹爪行程/开合量，单位：毫米 (mm)，由 0.001 mm 转换而来（raw * 1e-3）。
-                - effort_Nm: float
-                    夹爪力矩，单位：牛·米 (N·m)，由 0.001 N·m 转换而来（raw * 1e-3）。
-                - foc_status: Any
-                    夹爪状态码/状态位（SDK 原样返回）。
+        # ===== HighSpd =====
+        hmsg = self.driver.GetArmHighSpdInfoMsgs()  # ArmMotorDriverInfoHighSpd
+        ts_high: Optional[float] = hmsg.time_stamp
+        high_hz = hmsg.Hz
 
-            - arm_status: Optional[Dict[str, Any]]
-                （可选）机械臂整体状态（若 driver 提供 GetArmStatus）。
-                字段包括：
-                - ctrl_mode: int
-                - arm_status: int
-                - mode_feed: int
-                - teach_status: int
-                - motion_status: int
-                - trajectory_num: int
-                - err_status: Any
-                - ts_status: Optional[float]
-                如果 driver 不支持 GetArmStatus 或读取异常，则为 None。
-        """
-        j=self.driver.GetArmJointMsgs()
-        ts_joint:Optional[float]=getattr(j,"time_stamp",None)
-        joint_deg:List[float]=[ 
-            # 将毫度转成度 
-            j.joint_1*1e-3,
-            j.joint_2*1e-3,
-            j.joint_3*1e-3,
-            j.joint_4*1e-3,
-            j.joint_5*1e-3,
-            j.joint_6*1e-3,
-        ]
-        joint_rad:List[float]=[d*math.pi/180.0 for d in joint_deg]
+        motors = []
+        for i in range(1, 7):
+            m = getattr(hmsg, f"motor_{i}")  # motor_1..motor_6 确定存在
+            motors.append({
+                "index": i,
+                "can_id": m.can_id,
+                "motor_speed_rad_s": m.motor_speed * 1e-3,  # 0.001 rad/s -> rad/s
+                "current_raw": m.current,                   # 单位不在 dump 中明确，先 raw
+                "pos_raw": m.pos,                           # 单位不在 dump 中明确，先 raw
+                "effort_raw": m.effort,                     # dump 显示已是 float(经过系数)，先 raw
+            })
 
-        g=self.driver.GetArmGripperMsgs()
-        ts_gripper:Optional[float]=getattr(g,"time_stamp",None)
-        gripper={
-            "stroke_mm":g.grippers_angle*1e-3,
-            "effort_Nm":g.grippers_effort*1e-3,
-            "foc_status":g.foc_status,
-        }
+        # ===== Gripper =====
+        gmsg = self.driver.GetArmGripperMsgs()  # ArmGripper
+        ts_gripper: Optional[float] = gmsg.time_stamp
+        g = gmsg.gripper_state  # ArmMsgFeedBackGripper
 
-        ts_candidates=[t for t in [ts_joint,ts_gripper] if t is not None]
-        ts:Optional[float]=max(ts_candidates) if ts_candidates else None
+        stroke_mm = g.grippers_angle * 1e-3     # 0.001 mm -> mm
+        effort_Nm = g.grippers_effort * 1e-3    # 0.001 -> Nm (按你之前注释)
+        status_code = getattr(g, "_status_code")  # 你 dump 里就是 _status_code
+        foc_status_obj = g.foc_status
 
-        arm_status=None
-        if hasattr(self.driver,"GetArmstatus"):
-            try:
-                s=self.driver.GetArmStatus()
-                arm_status={
-                    "ctrl_mode":s.ctrl_mode,
-                    "arm_status":s.arm_status,
-                    "mode_feed":s.mode_feed,
-                    "teach_status":s.teach_status,
-                    "motion_status":s.motion_status,
-                    "trajectory_num":s.trajectory_num,
-                    "err_status":s.err_status,
-                    "ts_status":getattr(s,"time_stamp",None)
-                }
-            except:
-                arm_status=None
+        # ===== Status =====
+        smsg = self.driver.GetArmStatus()  # ArmStatus
+        ts_status: Optional[float] = smsg.time_stamp
+        s = smsg.arm_status  # ArmMsgFeedbackStatus
+
+        ctrl_mode = _enum_to_name(s._ctrl_mode)
+        arm_status = _enum_to_name(s._arm_status)
+        mode_feed = _enum_to_name(s._mode_feed)
+        teach_status = _enum_to_name(s._teach_status)
+        motion_status = _enum_to_name(s._motion_status)
+        trajectory_num = s.trajectory_num
+        err_code = getattr(s, "_err_code")
+        err_status_obj = s.err_status
+
+        # ===== unified ts =====
+        ts_candidates = [x for x in [ts_joint, ts_high, ts_gripper, ts_status] if isinstance(x, (int, float))]
+        ts = max(ts_candidates) if ts_candidates else None
 
         return {
-            "ts":ts,
-            "ts_joint":ts_joint,
-            "ts_gripper":ts_gripper,
-            "joint_pos":joint_rad,
-            "joint_pos_deg":joint_deg,
-            "gripper":gripper,
-            "arm_status":arm_status
+            "ts": ts,
+            "joint": {
+                "time_stamp": ts_joint,
+                "Hz": jmsg.Hz,
+                "raw_mdeg": joint_raw_mdeg,
+                "deg": joint_deg,
+                "rad": joint_rad,
+            },
+            "high_spd": {
+                "time_stamp": ts_high,
+                "Hz": high_hz,
+                "motors": motors,
+            },
+            "gripper": {
+                "time_stamp": ts_gripper,
+                "Hz": gmsg.Hz,
+                "stroke_mm": stroke_mm,
+                "effort_Nm": effort_Nm,
+                "status_code": status_code,
+                "foc_status": _obj_bool_dict(foc_status_obj),
+            },
+            "status": {
+                "time_stamp": ts_status,
+                "Hz": smsg.Hz,
+                "ctrl_mode": ctrl_mode,
+                "arm_status": arm_status,
+                "mode_feed": mode_feed,
+                "teach_status": teach_status,
+                "motion_status": motion_status,
+                "trajectory_num": trajectory_num,
+                "err_code": err_code,
+                "err_status": _obj_bool_dict(err_status_obj),
+            },
         }
-    
-    def execute_action(self, action):
+
+    def execute_action(self):
         raise NotImplementedError("")
 
+    def close(self):
+        if self._connected:
+            self.driver.DisconnectPort()
+            self._connected = False
 
-        
-
-    
+# arm = PiperArm("piper", enable_for_sampling=False, set_can_ctrl_mode=False)
+# 在main中初始化对象 然后调用
