@@ -6,12 +6,10 @@ import math
 
 
 def _enum_to_name(x: Any) -> Any:
-    # Enum => .name, 否则原样返回
     return getattr(x, "name", x)
 
 
 def _obj_bool_dict(obj: Any) -> Optional[Dict[str, bool]]:
-    # foc_status / err_status 这种对象：转成 {field: bool}
     if obj is None:
         return None
     d = getattr(obj, "__dict__", None)
@@ -53,7 +51,6 @@ class PiperArm(ArmBase):
     def get_state(self) -> Dict[str, Any]:
         DEG2RAD = math.pi / 180.0
 
-        # ===== Joint =====
         jmsg = self.driver.GetArmJointMsgs()  # ArmJoint
         ts_joint: Optional[float] = jmsg.time_stamp
         j = jmsg.joint_state  # ArmMsgFeedBackJointStates (确定存在)
@@ -61,7 +58,6 @@ class PiperArm(ArmBase):
         joint_deg = [v * 1e-3 for v in joint_raw_mdeg]
         joint_rad = [d * DEG2RAD for d in joint_deg]
 
-        # ===== HighSpd =====
         hmsg = self.driver.GetArmHighSpdInfoMsgs()  # ArmMotorDriverInfoHighSpd
         ts_high: Optional[float] = hmsg.time_stamp
         high_hz = hmsg.Hz
@@ -73,12 +69,11 @@ class PiperArm(ArmBase):
                 "index": i,
                 "can_id": m.can_id,
                 "motor_speed_rad_s": m.motor_speed * 1e-3,  # 0.001 rad/s -> rad/s
-                "current_raw": m.current,                   # 单位不在 dump 中明确，先 raw
-                "pos_raw": m.pos,                           # 单位不在 dump 中明确，先 raw
-                "effort_raw": m.effort,                     # dump 显示已是 float(经过系数)，先 raw
+                "current_raw": m.current,                   # 单位不明确，先 raw
+                "pos_raw": m.pos,                           # 单位不明确，先 raw
+                "effort_raw": m.effort,                     # 单位不明确，先 raw
             })
 
-        # ===== Gripper =====
         gmsg = self.driver.GetArmGripperMsgs()  # ArmGripper
         ts_gripper: Optional[float] = gmsg.time_stamp
         g = gmsg.gripper_state  # ArmMsgFeedBackGripper
@@ -88,7 +83,6 @@ class PiperArm(ArmBase):
         status_code = getattr(g, "_status_code")  # 你 dump 里就是 _status_code
         foc_status_obj = g.foc_status
 
-        # ===== Status =====
         smsg = self.driver.GetArmStatus()  # ArmStatus
         ts_status: Optional[float] = smsg.time_stamp
         s = smsg.arm_status  # ArmMsgFeedbackStatus
@@ -102,7 +96,6 @@ class PiperArm(ArmBase):
         err_code = getattr(s, "_err_code")
         err_status_obj = s.err_status
 
-        # ===== unified ts =====
         ts_candidates = [x for x in [ts_joint, ts_high, ts_gripper, ts_status] if isinstance(x, (int, float))]
         ts = max(ts_candidates) if ts_candidates else None
 
