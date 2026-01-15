@@ -8,8 +8,8 @@ from torchvision.transforms import v2
 
 # 导入你提供的源码类
 # 假设你的源码在 models.mantis_src 包下
-from mantis_models.mantis import Mantis
-from engine_base import EngineBase
+from .mantis_models.mantis import Mantis
+from .engine_base import EngineBase
 
 class MantisEngine(EngineBase):
     def __init__(
