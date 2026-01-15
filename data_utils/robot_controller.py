@@ -2,7 +2,7 @@ import time
 import numpy as np
 from drivers.base import ArmBase, CameraBase
 
-class DataCollector:
+class RobotController:
     def __init__(self, arm: ArmBase, camera: CameraBase):
         """
         初始化数据收集器
@@ -30,10 +30,17 @@ class DataCollector:
         # 这里的数据结构要和 InferenceClient.predict 入参对应
         frame_data = {
             'timestamp': timestamp,
-            # 'state': state,          
+            'state': state,          
             'rgb_image': rgb_image,  # 直接传 numpy 数组
             'depth_image': depth_image,
             'instruction': ""        # 预留给后续的语言指令
         }
 
         return frame_data
+    
+    def execute_action(self, action):
+        """
+        执行动作
+        :param action: 来自模型推理的动作指令 (通常是 numpy 数组)
+        """
+        self.arm.execute_action(action)
