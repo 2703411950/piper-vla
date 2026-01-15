@@ -23,10 +23,10 @@ def _obj_bool_dict(obj: Any) -> Optional[Dict[str, bool]]:
 
 
 class PiperArm(ArmBase):
-    def __init__(self, name: str, enable_for_sampling: bool = False, set_can_ctrl_mode: bool = False):
-        self.name = name
+    def __init__(self, can_name: str, enable_for_sampling: bool = False, set_can_ctrl_mode: bool = False):
+        self.name = can_name
         self.driver = C_PiperInterface_V2(
-            can_name="can0",
+            can_name=can_name,
             judge_flag=True,
             can_auto_init=True,
             logger_level=LogLevel.WARNING,
@@ -143,5 +143,3 @@ class PiperArm(ArmBase):
             self.driver.DisconnectPort()
             self._connected = False
 
-# arm = PiperArm("piper", enable_for_sampling=False, set_can_ctrl_mode=False)
-# 在main中初始化对象 然后调用
