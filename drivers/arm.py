@@ -51,20 +51,20 @@ class PiperArm(ArmBase):
     def get_state(self) -> Dict[str, Any]:
         DEG2RAD = math.pi / 180.0
 
-        jmsg = self.driver.GetArmJointMsgs()  # ArmJoint
+        jmsg = self.driver.GetArmJointMsgs()  
         ts_joint: Optional[float] = jmsg.time_stamp
-        j = jmsg.joint_state  # ArmMsgFeedBackJointStates (确定存在)
+        j = jmsg.joint_state  
         joint_raw_mdeg = [j.joint_1, j.joint_2, j.joint_3, j.joint_4, j.joint_5, j.joint_6]  # 0.001 deg
         joint_deg = [v * 1e-3 for v in joint_raw_mdeg]
         joint_rad = [d * DEG2RAD for d in joint_deg]
 
-        hmsg = self.driver.GetArmHighSpdInfoMsgs()  # ArmMotorDriverInfoHighSpd
+        hmsg = self.driver.GetArmHighSpdInfoMsgs()  
         ts_high: Optional[float] = hmsg.time_stamp
         high_hz = hmsg.Hz
 
         motors = []
         for i in range(1, 7):
-            m = getattr(hmsg, f"motor_{i}")  # motor_1..motor_6 确定存在
+            m = getattr(hmsg, f"motor_{i}")  
             motors.append({
                 "index": i,
                 "can_id": m.can_id,
@@ -74,13 +74,13 @@ class PiperArm(ArmBase):
                 "effort_raw": m.effort,                     # 单位不明确，先 raw
             })
 
-        gmsg = self.driver.GetArmGripperMsgs()  # ArmGripper
+        gmsg = self.driver.GetArmGripperMsgs()  
         ts_gripper: Optional[float] = gmsg.time_stamp
-        g = gmsg.gripper_state  # ArmMsgFeedBackGripper
+        g = gmsg.gripper_state  
 
         stroke_mm = g.grippers_angle * 1e-3     # 0.001 mm -> mm
         effort_Nm = g.grippers_effort * 1e-3    # 0.001 -> Nm (按你之前注释)
-        status_code = getattr(g, "_status_code")  # 你 dump 里就是 _status_code
+        status_code = getattr(g, "_status_code")  # dump 里就是 _status_code
         foc_status_obj = g.foc_status
 
         smsg = self.driver.GetArmStatus()  # ArmStatus
