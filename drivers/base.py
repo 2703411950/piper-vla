@@ -14,11 +14,26 @@ class ArmBase(ABC):
 
 class CameraBase(ABC):
     @abstractmethod
-    def get_rgb_image(self):
-        """返回标准numpy array (H, W, C)"""
+    def connect(self):
+        """连接并初始化摄像头"""
         pass
 
     @abstractmethod
-    def get_depth_image(self):
-        """返回标准numpy array (H, W, C)"""
+    def get_data(self):
+        """
+        获取同步的图像数据
+        
+        Returns:
+            dict: 包含以下键值的字典 (如果获取失败返回 None)
+            {
+                'color_img': np.ndarray,  # (H, W, 3) BGR格式
+                'depth_img': np.ndarray,  # (H, W) 原始深度数据(mm)
+                'timestamp': float        # 时间戳(秒)
+            }
+        """
+        pass
+
+    @abstractmethod
+    def close(self):
+        """释放摄像头资源"""
         pass

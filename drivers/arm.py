@@ -1,6 +1,6 @@
-from base import ArmBase
-from piper_sdk.piper_sdk.interface.piper_interface_v2 import C_PiperInterface_V2
-from piper_sdk.piper_sdk.utils.logger_mag import LogLevel
+from drivers.base import ArmBase
+from piper_sdk.interface.piper_interface_v2 import C_PiperInterface_V2
+from piper_sdk.utils.logger_mag import LogLevel
 from typing import Dict, Any, Optional, List
 import math
 
@@ -34,7 +34,7 @@ class PiperArm(ArmBase):
         self._connected = False
         self._enabled = False
 
-        self.driver.ConnectPort(can_init=False, piper_init=True, start_thread=True)
+        self.driver.ConnectPort(can_init=True, piper_init=True, start_thread=True)
         self._connected = True
 
         if set_can_ctrl_mode:
