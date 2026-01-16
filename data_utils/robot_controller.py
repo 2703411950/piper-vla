@@ -3,143 +3,234 @@ import threading
 import numpy as np
 from collections import deque
 from copy import deepcopy
-from drivers.base import ArmBase, CameraBase
 
 class RobotController:
-    def __init__(self, arm: ArmBase, camera: CameraBase, buffer_size=200):
-        """
-        :param buffer_size: 机械臂历史数据缓存长度。
-                            200Hz下，200长度意味着缓存最近1秒的数据，足够匹配对齐。
-        """
-        self.arm = arm
-        self.camera = camera
+    def __init__(self, 
+                 left_arm, right_arm, 
+                 main_cam, left_cam, right_cam, 
+                 arm_buffer_size=400,  # 200Hz * 2s = 400
+                 cam_buffer_size=60):  # 30Hz * 2s = 60
         
-        # --- 共享数据区 (需加锁保护) ---
+        self.arms = {'left': left_arm, 'right': right_arm}
+        self.cams = {'main': main_cam, 'left': left_cam, 'right': right_cam}
+        
+        # --- 数据缓冲区设计 ---
+        
+        # 1. 机械臂 Buffer (需要根据 Main Cam 时间回溯查找)
+        self._arm_buffers = {
+            'left': deque(maxlen=arm_buffer_size),
+            'right': deque(maxlen=arm_buffer_size)
+        }
+        
+        # 2. 副相机 Buffer (左/右相机也需要回溯查找)
+        self._side_cam_buffers = {
+            'left': deque(maxlen=cam_buffer_size),
+            'right': deque(maxlen=cam_buffer_size)
+        }
+        
+        # 3. 主相机 (仅保留最新一帧，作为 Anchor)
+        self._latest_main_cam = None
+
         self._lock = threading.Lock()
         self._running = False
-        
-        # 机械臂历史队列：存储元组 (timestamp, state)
-        # deque 会自动丢弃最旧的数据，保持固定长度
-        self._arm_buffer = deque(maxlen=buffer_size) 
-        
-        # 相机最新数据：存储 (timestamp, rgb, depth)
-        self._latest_camera_data = None 
+        self._threads = []
 
     def start(self):
-        """启动后台采集线程"""
         self._running = True
         
-        # 启动机械臂采集线程 (高频)
-        self.arm_thread = threading.Thread(target=self._arm_worker, daemon=True)
-        self.arm_thread.start()
-        
-        # 启动相机采集线程 (低频)
-        self.cam_thread = threading.Thread(target=self._cam_worker, daemon=True)
-        self.cam_thread.start()
-        
-        print("[Controller] Sensor threads started.")
-        # 等待几秒让数据填满缓冲区
-        time.sleep(1.0)
+        # 启动所有传感器线程
+        # 1. 机械臂线程
+        for name, driver in self.arms.items():
+            t = threading.Thread(target=self._arm_worker, args=(name, driver), daemon=True)
+            t.start()
+            self._threads.append(t)
+            
+        # 2. 副相机线程
+        for name in ['left', 'right']:
+            t = threading.Thread(target=self._cam_worker_buffered, args=(name, self.cams[name]), daemon=True)
+            t.start()
+            self._threads.append(t)
+            
+        # 3. 主相机线程 (逻辑不同，单独启动)
+        t_main = threading.Thread(target=self._cam_worker_latest, args=(self.cams['main'],), daemon=True)
+        t_main.start()
+        self._threads.append(t_main)
+            
+        print("[RobotController] Sync System Started. Waiting for buffers fill...")
+        time.sleep(1.0) 
 
     def stop(self):
         self._running = False
-        self.arm_thread.join()
-        self.cam_thread.join()
+        for t in self._threads:
+            t.join()
 
-    def _arm_worker(self):
-        """
-        机械臂后台线程：200Hz 循环
-        """
-        period = 1.0 / 200.0  # 5ms
+    # --- Worker: 机械臂 (存入 Buffer) ---
+    def _arm_worker(self, name, driver):
         while self._running:
-            start_time = time.time()
-            
-            # 1. 获取状态
-            state = self.arm.get_state()
-            ts = time.time() # 记录获取时刻的时间戳
-            
-            # 2. 存入缓冲区
-            with self._lock:
-                self._arm_buffer.append((ts, state))
-            
-            # 3. 频率控制 (扣除执行时间，保持精确的200Hz)
-            elapsed = time.time() - start_time
-            sleep_time = max(0, period - elapsed)
-            time.sleep(sleep_time)
+            try:
+                # 获取原始复杂字典
+                raw_data = driver.get_state()
+                
+                # 提取 joint 的时间戳用于对齐 (根据你的需求)
+                ts = raw_data['joint']['time_stamp']
+                
+                with self._lock:
+                    self._arm_buffers[name].append((ts, raw_data))
+                
+                time.sleep(0.002) # ~500Hz check, 实际受限于 driver IO
+            except Exception as e:
+                print(f"[Error] Arm {name}: {e}")
+                time.sleep(0.1)
 
-    def _cam_worker(self):
-        """
-        相机后台线程：30Hz 循环 (或由硬件阻塞决定)
-        """
+    # --- Worker: 副相机 (存入 Buffer) ---
+    def _cam_worker_buffered(self, name, driver):
         while self._running:
-            # 相机通常是阻塞的 (wait_for_frames)，所以不需要手动 sleep
-            # 如果是非阻塞SDK，需要限制频率
-            
-            # 1. 获取图像
-            rgb = self.camera.get_rgb_image()
-            depth = self.camera.get_depth_image()
-            ts = time.time() # 图像捕获时刻
-            
-            # 2. 更新最新帧
-            with self._lock:
-                self._latest_camera_data = (ts, rgb, depth)
+            try:
+                # {'color_img': ..., 'depth_img': ..., 'timestamp': ...}
+                data = driver.get_frame()
+                ts = data['timestamp']
+                
+                with self._lock:
+                    self._side_cam_buffers[name].append((ts, data))
+                
+                # 相机通常阻塞，不需要 sleep
+            except Exception as e:
+                print(f"[Error] Side Cam {name}: {e}")
+                time.sleep(0.1)
 
-    def _find_closest_arm_state(self, target_timestamp):
-        """
-        核心算法：在历史队列中找到时间戳最接近 target_timestamp 的状态
-        """
-        with self._lock:
-            # 这是一个浅拷贝，为了不阻塞写入线程，尽快释放锁
-            # list(deque) 稍微耗时，但在几百个元素规模下是微秒级的
-            buffer_snapshot = list(self._arm_buffer)
+    # --- Worker: 主相机 (只更替最新变量) ---
+    def _cam_worker_latest(self, driver):
+        while self._running:
+            try:
+                data = driver.get_frame()
+                # 不需要 Buffer，直接覆盖
+                with self._lock:
+                    self._latest_main_cam = data
+            except Exception as e:
+                print(f"[Error] Main Cam: {e}")
+                time.sleep(0.1)
 
-        if not buffer_snapshot:
+    # --- 核心对齐算法 ---
+    def _find_closest_data(self, buffer, target_ts, max_tolerance=0.1):
+        """
+        通用查找函数：在 Buffer 中找时间戳最接近 target_ts 的数据
+        Buffer item 格式: (timestamp, data_content)
+        """
+        if not buffer:
             return None
-
-        # 寻找时间差最小的帧
-        # 逻辑：min(iterable, key=func)
-        closest_record = min(buffer_snapshot, key=lambda x: abs(x[0] - target_timestamp))
-        
-        # 如果误差太大 (比如超过 50ms)，说明系统卡顿或没同步上
-        time_diff = abs(closest_record[0] - target_timestamp)
-        if time_diff > 0.05: 
-            print(f"Warning: Time sync lag large: {time_diff*1000:.2f}ms")
             
-        return closest_record[1] # 返回 state
+        # 1. 寻找时间差最小的记录
+        # 注意：这里会遍历整个 buffer (len < 400)，速度很快
+        closest_record = min(buffer, key=lambda x: abs(x[0] - target_ts))
+        
+        ts_found, data_found = closest_record
+        
+        # 2. 检查时间偏差
+        delta = abs(ts_found - target_ts)
+        if delta > max_tolerance:
+            # 如果偏差超过 100ms，说明该传感器数据严重滞后或丢失
+            # print(f"[Sync Warning] Lag {delta*1000:.1f}ms found.")
+            # 策略：即使延迟也返回数据，比返回 None 强，或者由上层决定
+            pass 
+            
+        return data_found
+
+    def _parse_arm_data(self, raw_data):
+        """从复杂的 Arm 字典中提取 joint 和 gripper 数据"""
+        if raw_data is None:
+            return None
+        return {
+            'joint_deg': raw_data['joint']['deg'],
+            'joint_ts': raw_data['joint']['time_stamp'],
+            'gripper_mm': raw_data['gripper']['stroke_mm'],
+            'gripper_ts': raw_data['gripper']['time_stamp']
+        }
 
     def collect_data(self):
         """
-        推理主循环调用的接口：获取当前“对齐后”的一帧数据
+        【主接口】
+        1. 获取 Main Cam 最新帧 -> 确定 Target Timestamp
+        2. 去 Left/Right Cam Buffer 找对齐帧
+        3. 去 Left/Right Arm Buffer 找对齐帧
+        4. 打包返回
         """
-        # 1. 取出最新的图像
+        # 1. 获取锚点 (Anchor)
         with self._lock:
-            if self._latest_camera_data is None:
-                print("Waiting for camera...")
-                return None
-            cam_ts, rgb, depth = self._latest_camera_data
+            if self._latest_main_cam is None:
+                return None # 主相机还没准备好
+            
+            # 浅拷贝引用，尽快释放锁
+            main_cam_data = self._latest_main_cam
+            
+            # 快照所有 Buffers (转 list 以便安全遍历)
+            l_cam_buf = list(self._side_cam_buffers['left'])
+            r_cam_buf = list(self._side_cam_buffers['right'])
+            l_arm_buf = list(self._arm_buffers['left'])
+            r_arm_buf = list(self._arm_buffers['right'])
 
-        # 2. 【关键】根据图像的时间戳，去历史里找对应的机械臂状态
-        aligned_state = self._find_closest_arm_state(cam_ts)
-        
-        if aligned_state is None:
+        # 确定基准时间
+        anchor_ts = main_cam_data['timestamp']
+
+        # 2. 对齐副相机
+        l_cam_data = self._find_closest_data(l_cam_buf, anchor_ts)
+        r_cam_data = self._find_closest_data(r_cam_buf, anchor_ts)
+
+        # 3. 对齐机械臂
+        raw_l_arm = self._find_closest_data(l_arm_buf, anchor_ts)
+        raw_r_arm = self._find_closest_data(r_arm_buf, anchor_ts)
+
+        # 检查是否所有数据都找到了 (可选：如果缺数据是否容忍)
+        if None in [l_cam_data, r_cam_data, raw_l_arm, raw_r_arm]:
+            # print("Waiting for sync of all sensors...")
             return None
 
-        # 3. 组装
+        # 4. 解析机械臂数据 (提取 deg 和 stroke)
+        l_arm_feat = self._parse_arm_data(raw_l_arm)
+        r_arm_feat = self._parse_arm_data(raw_r_arm)
+
+        # 5. 组装最终格式
         frame_data = {
-            'timestamp': cam_ts,       # 统一使用图像的时间戳作为本帧时间
-            'state': aligned_state,    # 这是最接近图像拍摄时刻的机械臂状态
-            'rgb_image': rgb,
-            'depth_image': depth,
-            'instruction': ""
+            'timestamp': anchor_ts,  # 全局统一使用 Main Cam 时间
+            
+            # 状态 (解析后的干净数据)
+            'state': {
+                'left': l_arm_feat,
+                'right': r_arm_feat
+            },
+            
+            # 图像 (直接传 Numpy)
+            'rgb_image': {
+                'main': main_cam_data['color_img'],
+                'left': l_cam_data['color_img'],
+                'right': r_cam_data['color_img']
+            },
+            'depth_image': {
+                'main': main_cam_data['depth_img'],
+                'left': l_cam_data['depth_img'],
+                'right': r_cam_data['depth_img']
+            },
+            
+            'instruction': "", # 预留
+            
+            # 辅助：QPos 拼接 (14维或16维向量，方便模型输入)
+            # 顺序: [Left Joint, Left Gripper, Right Joint, Right Gripper]
+            # 注意：gripper_mm 是一维标量，需要 expand 或者 [] 包装
+            'qpos': np.concatenate([
+                np.array(l_arm_feat['joint_deg']),
+                np.array([l_arm_feat['gripper_mm']]),
+                np.array(r_arm_feat['joint_deg']),
+                np.array([r_arm_feat['gripper_mm']])
+            ])
         }
-        
+
         return frame_data
 
-    def execute_action(self, action):
-        """执行动作不需要复杂的同步，直接下发即可"""
-        self.arm.execute_action(action)
-
-
-if __name__ == "__main__":
-    rc = RobotController()
-    rc.start()
+    def execute_action(self, action_dict):
+        """
+        执行动作
+        action_dict: {'left': np.array, 'right': np.array}
+        """
+        if 'left' in action_dict:
+            self.arms['left'].move_joints(action_dict['left'])
+        if 'right' in action_dict:
+            self.arms['right'].move_joints(action_dict['right'])
