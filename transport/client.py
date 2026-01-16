@@ -9,10 +9,17 @@ class InferenceClient:
         # 使用 Session 可以保持 TCP 连接复用，比每次 request 都新建连接要快
         self.session = requests.Session()
 
-    def predict(self, image_main, image_wrist, instruction, robot_state):
+    def predict(self, input_data: dict):
         """
         构造数据包并发送 HTTP POST 请求
         """
+
+        # 从 input_data 中提取各部分
+        image_main = input_data['rgb_image']['main']
+        image_wrist = input_data['rgb_image']['left']  # 假设右相机在手腕位置
+        instruction = input_data.get('instruction', "")
+        robot_state = input_data['qpos'][:7]  # 包含 left 和 right 两个机械臂状态
+
         # 1. 准备数据负载
         payload = {
             "image_main": image_main,

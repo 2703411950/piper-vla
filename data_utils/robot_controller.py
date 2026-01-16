@@ -4,6 +4,7 @@ import numpy as np
 from collections import deque
 from copy import deepcopy
 
+
 class RobotController:
     def __init__(self, 
                  left_arm, right_arm, 
@@ -87,7 +88,7 @@ class RobotController:
         while self._running:
             try:
                 # {'color_img': ..., 'depth_img': ..., 'timestamp': ...}
-                data = driver.get_frame()
+                data = driver.get_data()
                 ts = data['timestamp']
                 
                 with self._lock:
@@ -102,7 +103,7 @@ class RobotController:
     def _cam_worker_latest(self, driver):
         while self._running:
             try:
-                data = driver.get_frame()
+                data = driver.get_data()
                 # 不需要 Buffer，直接覆盖
                 with self._lock:
                     self._latest_main_cam = data
@@ -234,3 +235,8 @@ class RobotController:
             self.arms['left'].move_joints(action_dict['left'])
         if 'right' in action_dict:
             self.arms['right'].move_joints(action_dict['right'])
+
+
+if __name__ == "__main__":
+    pass
+
