@@ -1,8 +1,9 @@
-from drivers.base import ArmBase
+from .base import ArmBase
 from piper_sdk.interface.piper_interface_v2 import C_PiperInterface_V2
 from piper_sdk.utils.logger_mag import LogLevel
 from typing import Dict, Any, Optional, List
 import math
+import time
 
 
 def _enum_to_name(x: Any) -> Any:
@@ -76,7 +77,7 @@ class PiperArm(ArmBase):
 
         gmsg = self.driver.GetArmGripperMsgs()  
         ts_gripper: Optional[float] = gmsg.time_stamp
-        g = gmsg.gripper_state  
+        g = gmsg.gripper_state
 
         stroke_mm = g.grippers_angle * 1e-3     # 0.001 mm -> mm
         effort_Nm = g.grippers_effort * 1e-3    # 0.001 -> Nm 
@@ -143,3 +144,30 @@ class PiperArm(ArmBase):
             self.driver.DisconnectPort()
             self._connected = False
 
+if __name__ == '__main__':
+    pa = PiperArm('can0')
+
+    total_time = 0.0
+    time_list = []
+
+    for i in range(101):
+        start = time.time()
+        # res = pa.driver.GetArmGripperMsgs()
+        res = pa.get_state()
+        end = time.time()
+        single_time = end - start
+        
+        # 跳过第1次执行的耗时统计
+        if i > 0:
+            total_time += single_time
+            time_list.append(single_time)
+
+    # 计算99次的平均耗时
+    avg_time = total_time / 100
+    print(f"排除首次冷启动后, 100次平均耗时: {avg_time:.10f}秒")
+
+
+    # print(pa.driver.GetArmGripperMsgs()) 
+
+    # print(pa.get_state())
+    
