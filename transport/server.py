@@ -3,6 +3,8 @@ from fastapi import FastAPI, Request, Response
 import uvicorn
 import numpy as np
 from .protocol import SimpleSerializer
+import logging
+import time
 
 # 定义接口类，方便外部注入模型
 class HTTPServer:
@@ -25,12 +27,16 @@ class HTTPServer:
             # 2. 反序列化
             input_data = SimpleSerializer.unpack(raw_body)
             # input_data 结构示例: {'image': np.array(...), 'text': 'pick up cup'}
+            logging.info(f"Received input data: {input_data}")
 
             # 3. 推理 (如果引擎未加载，返回空)
+            start_time = time.time()
             if self.engine:
                 result = self.engine.predict(input_data)
             else:
                 result = {"status": "error", "msg": "Engine not loaded"}
+            end_time = time.time()
+            logging.info(f"Inference time: {end_time - start_time:.4f} seconds")
 
             # 4. 序列化结果
             response_bytes = SimpleSerializer.pack(result)

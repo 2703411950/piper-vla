@@ -1,0 +1,203 @@
+import torch
+import numpy as np
+import json
+import os
+from PIL import Image
+from typing import Optional, Dict, Any
+from torchvision.transforms import v2
+
+# 导入你提供的源码类
+# 假设你的源码在 models.mantis_src 包下
+from .mantis_models.mantis import Mantis
+from .engine_base import EngineBase
+
+class MantisEngine(EngineBase):
+    def __init__(
+        self, 
+        model_path: str, 
+        norm_file_path: str,
+        checkpoint_sub_path: str = "model.pt", # 源码中是直接加载 model.pt
+        device: str = "cuda",
+        target_image_size: int = 512,
+        vae_downsample_f: int = 32
+    ):
+        """
+        :param model_path: HuggingFace 模型路径 (Mantis.from_pretrained 用)
+        :param norm_file_path: 数据集统计信息 json 文件路径 (用于反归一化)
+        :param checkpoint_sub_path: 具体的权重文件名 (源码逻辑加载的是 .pt)
+        """
+        super().__init__(model_path, device)
+        self.norm_file_path = norm_file_path
+        self.checkpoint_sub_path = checkpoint_sub_path
+        self.target_image_size = target_image_size
+        self.vae_downsample_f = vae_downsample_f
+        
+        self.norm_stats = None
+        self.unnorm_key = None # 用于缓存当前使用的数据集 key
+
+    def load_model(self):
+        self.logger.info(f"Loading Mantis base model from: {self.model_path}")
+        
+        input_size = self.target_image_size // self.vae_downsample_f
+
+        # 1. 加载基础模型结构
+        # 对应源码: self.model = Mantis.from_pretrained(...)
+        self.model = Mantis.from_pretrained(
+            self.model_path,
+            input_size=input_size,
+            ignore_mismatched_sizes=True,
+        )
+
+        # 2. 加载特定 Checkpoint 权重
+        # 对应源码: state_dict = torch.load(...)
+        full_ckpt_path = os.path.join(self.model_path, self.checkpoint_sub_path)
+        if os.path.exists(full_ckpt_path):
+            self.logger.info(f"Loading fine-tuned weights from: {full_ckpt_path}")
+            state_dict = torch.load(full_ckpt_path, map_location='cpu')
+            self.model.load_state_dict(state_dict)
+        else:
+            self.logger.warning(f"Checkpoint not found at {full_ckpt_path}, using base weights.")
+
+        # 3. 内存优化 (删除推理不需要的模块)
+        # 对应源码: del self.model.model.transformer ...
+        if hasattr(self.model.model, 'transformer'):
+            del self.model.model.transformer
+        if hasattr(self.model.model, 'connector'):
+            del self.model.model.connector
+        if hasattr(self.model.model, 'vae'):
+            del self.model.model.vae
+        
+        # 4. 移动到设备并设置 eval 模式
+        self.model.to(self.device)
+        self.model.eval()
+
+        # 5. 加载归一化统计数据
+        # 对应源码: with open(norm_file_path, "r") as f ...
+        self.logger.info(f"Loading norm stats from: {self.norm_file_path}")
+        with open(self.norm_file_path, "r") as f:
+            self.norm_stats = json.load(f)
+            
+        # 自动确定 unnorm_key (对应源码 _check_unnorm_key)
+        if len(self.norm_stats) == 1:
+            self.unnorm_key = next(iter(self.norm_stats.keys()))
+        else:
+            # 简单起见，默认取第一个，实际生产可能需要配置指定
+            self.unnorm_key = list(self.norm_stats.keys())[0]
+            self.logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
+
+    def _preprocess(self, inputs: dict):
+        """
+        支持 image_main 和 image_wrist 两个视角
+        Inputs: {'image_main': np.ndarray, 'image_wrist': np.ndarray, 'instruction': str}
+        Returns: {'image_tensor_list': [Tensor, Tensor], 'instruction': str}
+        """
+        image_main = inputs['image_main']  # (H, W, 3) uint8
+        image_wrist = inputs['image_wrist']  # (H, W, 3) uint8
+        instruction = inputs.get('instruction', "")
+
+        # 旋转180度，保持和训练一致
+        image_main = image_main[::-1, ::-1].copy()
+        image_wrist = image_wrist[::-1, ::-1].copy()
+
+        # 推荐的新写法，替换 ToTensor
+        to_tensor = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True)])
+        image_main_tensor = to_tensor(image_main)
+        image_wrist_tensor = to_tensor(image_wrist)
+
+        # resize和center crop
+        primary_image_transform = v2.Compose([v2.Resize(512), v2.CenterCrop(512)])
+        wrist_image_transform = v2.Compose([v2.Resize(256), v2.CenterCrop(256)])
+
+        image_main_tensor = primary_image_transform(image_main_tensor)
+        image_wrist_tensor = wrist_image_transform(image_wrist_tensor)
+
+        return {
+            "image_tensor_list": [[image_main_tensor, image_wrist_tensor]],
+            "instruction": instruction
+        }
+
+    def _postprocess(self, output_action, relation, num_patches):
+        """
+        执行反归一化逻辑 (Un-normalization)
+        完全复刻 MantisVLA.inference 中的数学逻辑
+        """
+        # 获取统计信息
+        stats = self.norm_stats[self.unnorm_key]["action"]
+        action_high = np.array(stats["max"])
+        action_low = np.array(stats["min"])
+
+        # 反归一化公式: 0.5 * (x + 1) * (max - min) + min
+        unnorm_actions = (
+            0.5 * (output_action + 1) * (action_high - action_low)
+            + action_low
+        )
+        
+        # 夹爪二值化处理
+        # 源码: unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, -1.0, 1.0)
+        unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, -1.0, 1.0)
+
+        # 这里我们只返回动作，忽略 attention relation，除非业务需要
+        return unnorm_actions
+
+    @torch.no_grad()
+    def predict(self, input_data: dict) -> dict:
+        """
+        标准推理接口
+        """
+        # 1. 预处理
+        processed_input = self._preprocess(input_data)
+        
+        # 2. 模型推理 (对应源码 inference 中的 model.sample_actions)
+        # 获取内部模型 (处理 DDP module 包装情况)
+        model_instance = self.model.module if hasattr(self.model, "module") else self.model
+        
+        with torch.autocast(device_type=self.device, dtype=torch.bfloat16):
+            output_action, relation, num_patches = model_instance.sample_actions(
+                caption=processed_input['instruction'],
+                input_images=processed_input['image_tensor_list'],
+                num_images_per_prompt=1,
+                gap=4, # 源码默认值
+                eval_mode=None # 默认为 None
+            )
+
+        # 3. 后处理 (反归一化)
+        # 此时 output_action 还在 GPU 上，或者已经是 tensor，Mantis 源码里看似 output_action 出来是 Tensor
+        # sample_actions 返回的是 numpy 还是 tensor? 
+        # 查看源码 sample_actions 最后: samples[0].cpu().numpy() -> 返回的是 numpy
+        
+        final_action = self._postprocess(output_action, relation, num_patches)
+
+        # 如果输出是时间序列 (T, D)，我们通常只需要第一帧或整个轨迹
+        # 这里直接返回整个轨迹，由 Robot Client 决定执行策略
+        return {
+            "action": final_action, # numpy array
+            "status": "ok"
+        }
+
+    def _get_dummy_input(self):
+        """Warmup 用的假数据"""
+        return {
+            "image_main": np.random.randint(0, 255, (512, 512, 3), dtype=np.uint8),
+            "image_wrist": np.random.randint(0, 255, (256, 256, 3), dtype=np.uint8),
+            "instruction": "warm up"
+        }
+
+
+if __name__ == "__main__":
+    # 简单测试 MantisEngine
+    engine = MantisEngine(
+        model_path="/data1/cyy/models/Yysrc/LIBERO-Spatial",  # 替换为实际路径
+        norm_file_path="/data1/cyy/piper-vla/inference/mantis_models/norm_stats.json"  # 替换为实际路径
+    )
+    engine.load_model()
+    engine.warmup()
+
+    # 构造假输入
+    test_input = {
+        "image_main": np.random.randint(0, 255, (512, 512, 3), dtype=np.uint8),
+        "image_wrist": np.random.randint(0, 255, (256, 256, 3), dtype=np.uint8),
+        "instruction": "Pick up the red cup"
+    }
+
+    output = engine.predict(test_input)
+    print("Predicted action:", output["action"])
