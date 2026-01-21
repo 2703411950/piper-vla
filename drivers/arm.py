@@ -34,7 +34,7 @@ class PiperArm(ArmBase):
         self._connected = False
         self._enabled = False
 
-        self.driver.ConnectPort(can_init=True, piper_init=True, start_thread=True)
+        self.driver.ConnectPort(can_init=False, piper_init=True, start_thread=True)
         self._connected = True
 
         if set_can_ctrl_mode:
@@ -142,4 +142,3 @@ class PiperArm(ArmBase):
         if self._connected:
             self.driver.DisconnectPort()
             self._connected = False
-
