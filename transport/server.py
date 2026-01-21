@@ -1,10 +1,13 @@
 # transport/server.py
 from fastapi import FastAPI, Request, Response
 import uvicorn
+import logging
 import numpy as np
 from .protocol import SimpleSerializer
 import logging
 import time
+
+logger = logging.getLogger(__name__)
 
 # 定义接口类，方便外部注入模型
 class HTTPServer:
@@ -45,10 +48,10 @@ class HTTPServer:
             return Response(content=response_bytes, media_type="application/octet-stream")
 
         except Exception as e:
-            print(f"Server Error: {e}")
+            logger.error(f"Server Error: {e}")
             return Response(content=str(e).encode(), status_code=500)
 
     def run(self):
         """启动服务"""
-        print(f"Starting HTTP Inference Server on port {self.port}...")
+        logger.info(f"Starting HTTP Inference Server on port {self.port}...")
         uvicorn.run(self.app, host="0.0.0.0", port=self.port)

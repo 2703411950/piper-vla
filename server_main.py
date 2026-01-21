@@ -1,7 +1,19 @@
 # server_main.py
+import sys
+import logging
 from transport.server import HTTPServer
 from inference.mantis_engine import MantisEngine
 import numpy as np
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
+    handlers=[
+        logging.FileHandler("robot_operation.log"),
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+logger = logging.getLogger("RobotMain")
 
 # 模拟一个 VLA 模型类
 class MockVLAModel:
