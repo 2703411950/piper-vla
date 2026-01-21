@@ -1,9 +1,11 @@
 import time
+import logging
 import threading
 import numpy as np
 from collections import deque
 from copy import deepcopy
 
+logger = logging.getLogger(__name__)
 
 class RobotController:
     def __init__(self, 
@@ -57,7 +59,7 @@ class RobotController:
         t_main.start()
         self._threads.append(t_main)
             
-        print("[RobotController] Sync System Started. Waiting for buffers fill...")
+        logger.info("[RobotController] Sync System Started. Waiting for buffers fill...")
         time.sleep(1.0) 
 
     def stop(self):
@@ -80,7 +82,7 @@ class RobotController:
                 
                 time.sleep(0.002) # ~500Hz check, 实际受限于 driver IO
             except Exception as e:
-                print(f"[Error] Arm {name}: {e}")
+                logger.error(f"[Error] Arm {name}: {e}")
                 time.sleep(0.1)
 
     # --- Worker: 副相机 (存入 Buffer) ---
@@ -96,7 +98,7 @@ class RobotController:
                 
                 # 相机通常阻塞，不需要 sleep
             except Exception as e:
-                print(f"[Error] Side Cam {name}: {e}")
+                logger.error(f"[Error] Side Cam {name}: {e}")
                 time.sleep(0.1)
 
     # --- Worker: 主相机 (只更替最新变量) ---
@@ -108,7 +110,7 @@ class RobotController:
                 with self._lock:
                     self._latest_main_cam = data
             except Exception as e:
-                print(f"[Error] Main Cam: {e}")
+                logger.error(f"[Error] Main Cam: {e}")
                 time.sleep(0.1)
 
     # --- 核心对齐算法 ---
@@ -130,7 +132,7 @@ class RobotController:
         delta = abs(ts_found - target_ts)
         if delta > max_tolerance:
             # 如果偏差超过 100ms，说明该传感器数据严重滞后或丢失
-            # print(f"[Sync Warning] Lag {delta*1000:.1f}ms found.")
+            logger.warning(f"[Sync Warning] Lag {delta*1000:.1f}ms found.")
             # 策略：即使延迟也返回数据，比返回 None 强，或者由上层决定
             pass 
             
@@ -182,7 +184,7 @@ class RobotController:
 
         # 检查是否所有数据都找到了 (可选：如果缺数据是否容忍)
         if None in [l_cam_data, r_cam_data, raw_l_arm, raw_r_arm]:
-            # print("Waiting for sync of all sensors...")
+            logger.info("Waiting for sync of all sensors...")
             return None
 
         # 4. 解析机械臂数据 (提取 deg 和 stroke)
@@ -211,7 +213,7 @@ class RobotController:
                 'right': r_cam_data['depth_img']
             },
             
-            'instruction': "", # 预留
+            'instruction': " ", # 预留
             
             # 辅助：QPos 拼接 (14维或16维向量，方便模型输入)
             # 顺序: [Left Joint, Left Gripper, Right Joint, Right Gripper]
@@ -225,16 +227,19 @@ class RobotController:
         }
 
         return frame_data
+        
+    def execute_action_chunk(self, result):
+        """
+        :param control_frequency: 模型训练时的控制频率 (例如 ACT 通常是 50Hz, OpenVLA 是 5-10Hz)
+        """
+        actions = result['action']
 
-    def execute_action(self, action_dict):
-        """
-        执行动作
-        action_dict: {'left': np.array, 'right': np.array}
-        """
-        if 'left' in action_dict:
-            self.arms['left'].move_joints(action_dict['left'])
-        if 'right' in action_dict:
-            self.arms['right'].move_joints(action_dict['right'])
+        # 循环执行每一行
+        for i, action_step in enumerate(actions):
+            logger.info(f"[RobotController] Executing action step {i+1}/{len(actions)}")
+            # self.execute_action(action_step)
+            self.arms['right'].execute_action(action_step)
+            time.sleep(0.001)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,9 @@
 # transport/client.py
 import requests
+import logging
 from .protocol import SimpleSerializer
+
+logger = logging.getLogger(__name__)
 
 class InferenceClient:
     def __init__(self, server_ip: str, port: int = 8000):
@@ -45,15 +48,15 @@ class InferenceClient:
             if response.status_code == 200:
                 return SimpleSerializer.unpack(response.content)
             else:
-                print(f"[Client] Server Error: {response.status_code}")
+                logger.error(f"[Client] Server Error: {response.status_code}")
                 return None
 
         except requests.exceptions.Timeout:
-            print("[Client] Request Timed Out!")
+            logger.error("[Client] Request Timed Out!")
             return None
         except requests.exceptions.ConnectionError:
-            print("[Client] Connection Failed! Is server running?")
+            logger.error("[Client] Connection Failed! Is server running?")
             return None
         except Exception as e:
-            print(f"[Client] Unknown Error: {e}")
+            logger.error(f"[Client] Unknown Error: {e}")
             return None

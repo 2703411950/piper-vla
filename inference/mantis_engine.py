@@ -1,4 +1,5 @@
 import torch
+import logging
 import numpy as np
 import json
 import os
@@ -10,6 +11,8 @@ from torchvision.transforms import v2
 # 假设你的源码在 models.mantis_src 包下
 from .mantis_models.mantis import Mantis
 from .engine_base import EngineBase
+
+logger = logging.getLogger(__name__)
 
 class MantisEngine(EngineBase):
     def __init__(
@@ -36,7 +39,7 @@ class MantisEngine(EngineBase):
         self.unnorm_key = None # 用于缓存当前使用的数据集 key
 
     def load_model(self):
-        self.logger.info(f"Loading Mantis base model from: {self.model_path}")
+        logger.info(f"Loading Mantis base model from: {self.model_path}")
         
         input_size = self.target_image_size // self.vae_downsample_f
 
@@ -52,11 +55,11 @@ class MantisEngine(EngineBase):
         # 对应源码: state_dict = torch.load(...)
         full_ckpt_path = os.path.join(self.model_path, self.checkpoint_sub_path)
         if os.path.exists(full_ckpt_path):
-            self.logger.info(f"Loading fine-tuned weights from: {full_ckpt_path}")
+            logger.info(f"Loading fine-tuned weights from: {full_ckpt_path}")
             state_dict = torch.load(full_ckpt_path, map_location='cpu')
             self.model.load_state_dict(state_dict)
         else:
-            self.logger.warning(f"Checkpoint not found at {full_ckpt_path}, using base weights.")
+            logger.warning(f"Checkpoint not found at {full_ckpt_path}, using base weights.")
 
         # 3. 内存优化 (删除推理不需要的模块)
         # 对应源码: del self.model.model.transformer ...
@@ -73,7 +76,7 @@ class MantisEngine(EngineBase):
 
         # 5. 加载归一化统计数据
         # 对应源码: with open(norm_file_path, "r") as f ...
-        self.logger.info(f"Loading norm stats from: {self.norm_file_path}")
+        logger.info(f"Loading norm stats from: {self.norm_file_path}")
         with open(self.norm_file_path, "r") as f:
             self.norm_stats = json.load(f)
             
@@ -83,7 +86,7 @@ class MantisEngine(EngineBase):
         else:
             # 简单起见，默认取第一个，实际生产可能需要配置指定
             self.unnorm_key = list(self.norm_stats.keys())[0]
-            self.logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
+            logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
 
     def _preprocess(self, inputs: dict):
         """
@@ -200,4 +203,4 @@ if __name__ == "__main__":
     }
 
     output = engine.predict(test_input)
-    print("Predicted action:", output["action"])
+    logger.info("Predicted action:", output["action"])

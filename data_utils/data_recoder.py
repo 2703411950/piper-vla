@@ -1,8 +1,11 @@
 import h5py
 import time
+import logging
 import numpy as np
 import os
 from drivers.camera import RealSenseCamera
+
+logger = logging.getLogger(__name__)
 
 CAMERA_CONFIG = {
     "top":   "151222071331",
@@ -19,16 +22,16 @@ class DataRecorder:
         self.sync_threshold = 1.0 / fps 
 
         self.cameras = {}
-        print("\n[Recorder] 正在初始化多相机系统 (RGB + Depth)...")
+        logger.info("\n[Recorder] 正在初始化多相机系统 (RGB + Depth)...")
         for name, serial in CAMERA_CONFIG.items():
             try:
                 # 确保这里 width/height 和你的相机驱动设置一致
                 cam = RealSenseCamera(device_id=serial, width=640, height=480, fps=fps)
                 cam.connect()
                 self.cameras[name] = cam
-                print(f"✅ 相机 [{name}] 就绪")
+                logger.info(f"✅ 相机 [{name}] 就绪")
             except Exception as e:
-                print(f"❌ 相机 [{name}] 初始化失败: {e}")
+                logger.error(f"❌ 相机 [{name}] 初始化失败: {e}")
                 raise e 
 
         self._init_buffer()
@@ -64,7 +67,7 @@ class DataRecorder:
         for name, cam in self.cameras.items():
             data = cam.get_data()
             if data is None: 
-                print(f"[Recorder] ❌ 丢帧: {name}")
+                logger.warning(f"[Recorder] ❌ 丢帧: {name}")
                 return False
             
             current_imgs[name] = data['color_img']
@@ -90,7 +93,7 @@ class DataRecorder:
         if length == 0: return
 
         file_path = os.path.join(self.save_dir, f"episode_{episode_idx}.h5")
-        print(f"\n[Recorder] 正在保存 {length} 帧 (RGB+Depth) 到: {file_path}")
+        logger.info(f"\n[Recorder] 正在保存 {length} 帧 (RGB+Depth) 到: {file_path}")
         
         try:
             with h5py.File(file_path, 'w') as f:
@@ -125,9 +128,9 @@ class DataRecorder:
                                          data=np.array(depth_list, dtype=np.uint16), 
                                          compression='gzip', compression_opts=4)
                     
-            print("✅ 保存成功 (包含深度图)")
+            logger.info("✅ 保存成功 (包含深度图)")
         except Exception as e:
-            print(f"❌ 保存失败: {e}")
+            logger.error(f"❌ 保存失败: {e}")
             import traceback
             traceback.print_exc()
         finally:
