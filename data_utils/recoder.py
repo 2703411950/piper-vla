@@ -2,138 +2,306 @@ import h5py
 import time
 import numpy as np
 import os
+import threading
+import bisect
 from drivers.camera import RealSenseCamera
 
+# 相机序列号配置
 CAMERA_CONFIG = {
     "top":   "151222071331",
     "right": "152122078363",
-    "left": "213622075557"
+    "left":  "213622075557"
 }
 
 class DataRecorder:
-    def __init__(self, left_arm, right_arm, save_dir="./data", fps=30):
+    def __init__(self, left_arm, right_arm, save_dir="./data", fps=30, arm_fps=200, flush_threshold=60, enable_cameras=True):
+        """
+        :param fps: 相机帧率 (默认 30)
+        :param arm_fps: 机械臂采样率 (默认 200)
+        """
         self.left_arm = left_arm
         self.right_arm = right_arm
         self.save_dir = save_dir
         self.fps = fps
-        self.sync_threshold = 1.0 / fps 
+        self.arm_fps = arm_fps
+        self.sync_tolerance = (1.0 / fps) * 1.5 
+        self.flush_threshold = flush_threshold 
+        self.enable_cameras = enable_cameras
 
+        self.running = False
+        self.saving = False 
+        
+        self.data_lock = threading.Lock()
+        
+        self.arm_thread = None
+        self.cam_thread = None
+        self.writer_thread = None
+
+        self.h5_file = None
+        self.datasets = {}
+        self.total_frames_written = 0
+
+        # 初始化相机
         self.cameras = {}
-        print("\n[Recorder] 正在初始化多相机系统 (RGB + Depth)...")
-        for name, serial in CAMERA_CONFIG.items():
-            try:
-                # 确保这里 width/height 和你的相机驱动设置一致
-                cam = RealSenseCamera(device_id=serial, width=640, height=480, fps=fps)
-                cam.connect()
-                self.cameras[name] = cam
-                print(f"✅ 相机 [{name}] 就绪")
-            except Exception as e:
-                print(f"❌ 相机 [{name}] 初始化失败: {e}")
-                raise e 
+        if self.enable_cameras:
+            # ✅ 修改 1: 分辨率改为 640x480
+            print(f"\n[Recorder] 初始化 (全线程模式 | Cam: {fps}Hz | Arm: {arm_fps}Hz | 640x480)...")
+            for name, serial in CAMERA_CONFIG.items():
+                try:
+                    is_top = (name == 'top')
+                    is_top = True
+                    # 实例化相机，传入 640, 480
+                    cam = RealSenseCamera(device_id=serial, 
+                                        width=640,  # ⬆️ 改回 640
+                                        height=480, # ⬆️ 改回 480
+                                        fps=fps, 
+                                        laser_on=is_top)
+                    cam.connect()
+                    self.cameras[name] = cam
+                    print(f"✅ 相机 [{name}] 就绪")
+                except Exception as e:
+                    print(f"❌ 相机 [{name}] 初始化失败: {e}")
+                    raise e 
+        else:
+            print("\n⚠️ [Recorder] 调试模式: 相机已禁用")
 
         self._init_buffer()
         if not os.path.exists(save_dir):
             os.makedirs(save_dir)
 
     def _init_buffer(self):
-        self.data_buffer = []
-
-    def _extract_7d(self, arm_state):
-        if arm_state is None or arm_state['ts'] is None:
-            return np.zeros(7, dtype=np.float32)
-        joints = arm_state['joint']['deg']
-        gripper = arm_state['gripper']['stroke_mm']
-        return np.array(joints + [gripper], dtype=np.float32)
-
-    def step(self):
-        capture_timestamp = time.time()
-        
-        # --- 1. 获取机械臂数据 ---
-        raw_left = self.left_arm.get_state()
-        state_left = self._extract_7d(raw_left)
-        
-        raw_right = self.right_arm.get_state()
-        state_right = self._extract_7d(raw_right)
-        
-        robot_state_14d = np.concatenate([state_left, state_right])
-
-        # --- 2. 获取相机数据 (RGB + Depth) ---
-        current_imgs = {}
-        current_depths = {} # ✅ 新增深度图字典
-        
-        for name, cam in self.cameras.items():
-            data = cam.get_data()
-            if data is None: 
-                print(f"[Recorder] ❌ 丢帧: {name}")
-                return False
-            
-            current_imgs[name] = data['color_img']
-            # ✅ 保存深度图 (通常是 uint16, 单位 mm)
-            current_depths[name] = data['depth_img'] 
-
-        # --- 3. 存入 Buffer ---
-        frame = {
-            'timestamp': capture_timestamp,
-            'action': robot_state_14d, 
-            'observations': {
-                'images': current_imgs,
-                'depths': current_depths, # ✅ 存入 buffer
-                'qpos': robot_state_14d,
-            }
+        self.raw_data = {
+            'top_cam':   {'ts': [], 'rgb': [], 'depth': []},
+            'left_cam':  {'ts': [], 'rgb': [], 'depth': []},
+            'right_cam': {'ts': [], 'rgb': [], 'depth': []},
+            'left_joint': {'ts': [], 'val': []}, 'left_grip':  {'ts': [], 'val': []},
+            'right_joint': {'ts': [], 'val': []}, 'right_grip':  {'ts': [], 'val': []}
         }
-        
-        self.data_buffer.append(frame)
-        return True
 
-    def save_to_disk(self, episode_idx):
-        length = len(self.data_buffer)
-        if length == 0: return
-
-        file_path = os.path.join(self.save_dir, f"episode_{episode_idx}.h5")
-        print(f"\n[Recorder] 正在保存 {length} 帧 (RGB+Depth) 到: {file_path}")
+    def start(self):
+        if self.running: return
+        self.running = True
+        self.saving = True
         
+        self.arm_thread = threading.Thread(target=self._arm_worker, daemon=True)
+        self.arm_thread.start()
+        
+        if self.enable_cameras:
+            self.cam_thread = threading.Thread(target=self._camera_worker, daemon=True)
+            self.cam_thread.start()
+        
+        self.writer_thread = threading.Thread(target=self._writer_worker, daemon=True)
+        self.writer_thread.start()
+
+    def stop(self):
+        self.running = False 
+        if self.arm_thread: self.arm_thread.join()
+        if self.cam_thread: self.cam_thread.join()
+
+    def _arm_worker(self):
+        print(f"🚀 [Arm Worker] 启动 ({self.arm_fps}Hz)")
+        dt = 1.0 / self.arm_fps
+        while self.running:
+            try:
+                l_state = self.left_arm.get_state()
+                r_state = self.right_arm.get_state()
+            except: 
+                time.sleep(0.001)
+                continue
+
+            with self.data_lock:
+                self._save_arm_state(l_state, 'left')
+                self._save_arm_state(r_state, 'right')
+            
+            time.sleep(dt) 
+
+    def _save_arm_state(self, state, prefix):
+        if state is None: return
         try:
-            with h5py.File(file_path, 'w') as f:
-                f.attrs['sim'] = False
-                f.attrs['fps'] = self.fps
-                
-                # 1. 保存 Action
-                actions = np.array([frame['action'] for frame in self.data_buffer])
-                f.create_dataset('action', data=actions)
-                
-                # 2. 保存 Observations (qpos)
-                obs = f.create_group('observations')
-                qpos_data = np.array([frame['observations']['qpos'] for frame in self.data_buffer])
-                obs.create_dataset('qpos', data=qpos_data)
-                
-                # 3. 保存图像 (RGB + Depth)
-                img_grp = obs.create_group('images')
-                
-                for cam_name in self.cameras.keys():
-                    # --- A. 保存 RGB ---
-                    rgb_list = [frame['observations']['images'][cam_name] for frame in self.data_buffer]
-                    img_grp.create_dataset(cam_name, 
-                                         data=np.array(rgb_list), 
-                                         compression='gzip', compression_opts=4)
-                    
-                    # --- B. 保存 Depth (新增) ---
-                    # 命名惯例：{cam_name}_depth，例如 top_depth
-                    depth_list = [frame['observations']['depths'][cam_name] for frame in self.data_buffer]
-                    
-                    # 注意：深度图必须存为 uint16 以节省空间并保持 mm 精度
-                    img_grp.create_dataset(f"{cam_name}_depth", 
-                                         data=np.array(depth_list, dtype=np.uint16), 
-                                         compression='gzip', compression_opts=4)
-                    
-            print("✅ 保存成功 (包含深度图)")
-        except Exception as e:
-            print(f"❌ 保存失败: {e}")
-            import traceback
-            traceback.print_exc()
-        finally:
-            self._init_buffer()
+            ts_j = state['joint'].get('time_stamp', time.time())
+            val_j = state['joint']['deg']
+            ts_g = state['gripper'].get('time_stamp', time.time())
+            val_g = state['gripper']['stroke_mm']
+            self.raw_data[f'{prefix}_joint']['ts'].append(ts_j)
+            self.raw_data[f'{prefix}_joint']['val'].append(val_j)
+            self.raw_data[f'{prefix}_grip']['ts'].append(ts_g)
+            self.raw_data[f'{prefix}_grip']['val'].append(val_g)
+        except: pass
 
-    def close(self):
-        for cam in self.cameras.values(): cam.close()
-        self.left_arm.close()
-        self.right_arm.close()
+    def _camera_worker(self):
+        print(f"📷 [Camera Worker] 启动 ({self.fps}FPS)")
+        while self.running:
+            temp_data = {}
+            for name, cam in self.cameras.items():
+                temp_data[name] = cam.get_data()
+            
+            with self.data_lock:
+                for name, data in temp_data.items():
+                    if data:
+                        key = f"{name}_cam"
+                        self.raw_data[key]['ts'].append(data['timestamp'])
+                        self.raw_data[key]['rgb'].append(data['color_img'])
+                        self.raw_data[key]['depth'].append(data['depth_img'])
+
+    def _writer_worker(self):
+        while self.saving:
+            data_chunk = None
+            should_flush = False
+            
+            with self.data_lock:
+                if self.enable_cameras:
+                    if len(self.raw_data['top_cam']['ts']) >= self.flush_threshold:
+                        should_flush = True
+                else:
+                    if len(self.raw_data['left_joint']['ts']) >= self.arm_fps * 2: 
+                        should_flush = True
+            
+            if should_flush:
+                with self.data_lock:
+                    data_chunk = self._slice_and_keep(keep_last=10)
+            
+            if data_chunk:
+                self._process_and_save_chunk(data_chunk)
+            else:
+                time.sleep(0.1)
+
+    def _slice_and_keep(self, keep_last=10):
+        chunk = {}
+        master_key = 'top_cam' if self.enable_cameras else 'left_joint'
+        
+        if master_key not in self.raw_data or len(self.raw_data[master_key]['ts']) == 0:
+            return None
+            
+        ts_master = self.raw_data[master_key]['ts']
+        
+        if len(ts_master) <= keep_last: 
+            return None
+        
+        n_cut_master = len(ts_master) - keep_last
+        
+        if n_cut_master == len(ts_master):
+            cut_timestamp = float('inf')
+        else:
+            cut_timestamp = ts_master[n_cut_master]
+        
+        for key, buffer in self.raw_data.items():
+            chunk[key] = {}
+            
+            if 'ts' not in buffer or len(buffer['ts']) == 0:
+                continue
+
+            if key == master_key:
+                idx = n_cut_master
+            else:
+                idx = bisect.bisect_left(buffer['ts'], cut_timestamp)
+            
+            for subkey in buffer:
+                chunk[key][subkey] = buffer[subkey][:idx]
+                buffer[subkey] = buffer[subkey][idx:] 
+                
+        return chunk
+
+    def open_new_episode(self, episode_idx):
+        file_path = os.path.join(self.save_dir, f"episode_{episode_idx}.h5")
+        self.h5_file = h5py.File(file_path, 'w')
+        self.h5_file.attrs['sim'] = False
+        self.h5_file.attrs['fps'] = self.fps
+        self.datasets['action'] = self.h5_file.create_dataset('action', (0, 14), maxshape=(None, 14), dtype='f4')
+        self.datasets['timestamp'] = self.h5_file.create_dataset('timestamp', (0,), maxshape=(None,), dtype='f8')
+        obs = self.h5_file.create_group('observations')
+        self.datasets['qpos'] = obs.create_dataset('qpos', (0, 14), maxshape=(None, 14), dtype='f4')
+        img_grp = obs.create_group('images')
+        
+        # ✅ 修改 2: HDF5 存储尺寸改为 480, 640
+        h, w = 480, 640 
+        
+        for k in ['top', 'left', 'right']:
+            self.datasets[k] = img_grp.create_dataset(k, (0, h, w, 3), maxshape=(None, h, w, 3), dtype='uint8')
+            self.datasets[f"{k}_depth"] = img_grp.create_dataset(f"{k}_depth", (0, h, w), maxshape=(None, h, w), dtype='uint16')
+        
+        self.total_frames_written = 0
+        self._init_buffer()
+        print(f"[Recorder] 文件已创建: {file_path}")
+
+    def _process_and_save_chunk(self, chunk_data):
+        try:
+            aligned_chunk = self._align_chunk_data(chunk_data)
+            if not aligned_chunk or not aligned_chunk['timestamp']: return
+            
+            new_len = self.total_frames_written + len(aligned_chunk['timestamp'])
+            
+            self.datasets['action'].resize(new_len, axis=0)
+            self.datasets['timestamp'].resize(new_len, axis=0)
+            self.datasets['qpos'].resize(new_len, axis=0)
+            
+            self.datasets['action'][self.total_frames_written:] = np.array(aligned_chunk['action'])
+            self.datasets['timestamp'][self.total_frames_written:] = np.array(aligned_chunk['timestamp'])
+            self.datasets['qpos'][self.total_frames_written:] = np.array(aligned_chunk['qpos'])
+            
+            if self.enable_cameras:
+                for k in ['top', 'left', 'right']:
+                    self.datasets[k].resize(new_len, axis=0)
+                    self.datasets[k][self.total_frames_written:] = np.array(aligned_chunk['images'][k])
+                    self.datasets[f"{k}_depth"].resize(new_len, axis=0)
+                    self.datasets[f"{k}_depth"][self.total_frames_written:] = np.array(aligned_chunk['depths'][k])
+            
+            self.total_frames_written = new_len
+        except Exception as e:
+            print(f"❌ 写入失败: {e}")
+
+    def _align_chunk_data(self, chunk):
+        aligned = { 'action': [], 'qpos': [], 'timestamp': [], 'images': {'top': [], 'left': [], 'right': []}, 'depths': {'top': [], 'left': [], 'right': []} }
+        
+        master_ts = chunk['top_cam']['ts'] if self.enable_cameras else chunk['left_joint']['ts']
+        n_limit = len(master_ts)
+        DEG2RAD = np.pi / 180.0
+        
+        def interp_val(t, k):
+            ts, val = np.array(chunk[k]['ts']), np.array(chunk[k]['val'])
+            if len(ts) < 2: return np.zeros(6) if 'joint' in k else 0.0
+            return np.interp(t, ts, val) if val.ndim == 1 else np.array([np.interp(t, ts, val[:, i]) for i in range(6)])
+
+        def get_frame(t, k):
+            if not self.enable_cameras: return None, None
+            ts = np.array(chunk[k]['ts'])
+            if len(ts)==0: return None, None
+            idx = np.searchsorted(ts, t)
+            dist, best_i = float('inf'), -1
+            for c in [idx-1, idx]:
+                if 0 <= c < len(ts):
+                    d = abs(ts[c] - t)
+                    if d < dist: dist, best_i = d, c
+            return (None, None) if dist > self.sync_tolerance else (chunk[k]['rgb'][best_i], chunk[k]['depth'][best_i])
+
+        for i in range(n_limit):
+            t = master_ts[i]
+            if self.enable_cameras:
+                img_top, dep_top = chunk['top_cam']['rgb'][i], chunk['top_cam']['depth'][i]
+                img_left, dep_left = get_frame(t, 'left_cam')
+                img_right, dep_right = get_frame(t, 'right_cam')
+                if img_left is None or img_right is None: continue
+            else:
+                img_top, dep_top, img_left, dep_left, img_right, dep_right = [None]*6
+
+            l_j, l_g = interp_val(t, 'left_joint') * DEG2RAD, interp_val(t, 'left_grip')
+            r_j, r_g = interp_val(t, 'right_joint') * DEG2RAD, interp_val(t, 'right_grip')
+            action = np.concatenate([l_j, [l_g], r_j, [r_g]]).astype(np.float32)
+
+            aligned['timestamp'].append(t)
+            aligned['action'].append(action)
+            aligned['qpos'].append(action)
+            if self.enable_cameras:
+                for k, im, dep in [('top', img_top, dep_top), ('left', img_left, dep_left), ('right', img_right, dep_right)]:
+                    aligned['images'][k].append(im); aligned['depths'][k].append(dep)
+        return aligned
+
+    def finish_recording(self):
+        self.stop()
+        self.saving = False
+        if self.writer_thread: self.writer_thread.join()
+        with self.data_lock:
+            final_chunk = self._slice_and_keep(keep_last=0)
+        if final_chunk: self._process_and_save_chunk(final_chunk)
+        if self.h5_file: self.h5_file.close()
+        if self.enable_cameras: 
+            for cam in self.cameras.values(): cam.close()

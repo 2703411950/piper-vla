@@ -1,28 +1,39 @@
-# camera.py
 import pyrealsense2 as rs
 import numpy as np
 import time
 from drivers.base import CameraBase 
 
 class RealSenseCamera(CameraBase):
-    def __init__(self, device_id=None, width=640, height=480, fps=30):
-        """
-        初始化 RealSense 相机参数
-        :param device_id: 摄像头序列号 (字符串)
-        :param width: 分辨率宽
-        :param height: 分辨率高
-        :param fps: 帧率 (建议多相机时设为 15)
-        """
+    def __init__(self, device_id=None, width=640, height=480, fps=30, laser_on=True):
         self.device_id = device_id
         self.width = width
         self.height = height
         self.fps = fps
+        self.laser_on = laser_on
         
         self.pipeline = None
         self.config = None
-        self.align = None
+        
+        # ✅ 1. 初始化对齐对象 (将深度图对齐到 RGB 坐标系)
+        self.align = None 
+        
+        # ✅✅✅ 激进型抗闪烁配置 ✅✅✅
+        self.temporal_filter = rs.temporal_filter()
+        
+        # 1. 极低 Alpha: 让画面像糖浆一样“粘稠”，极大抑制数值跳动
+        # (副作用: 快速移动时会有类似长曝光的拖影)
+        self.temporal_filter.set_option(rs.option.filter_smooth_alpha, 0.4) 
+        
+        # 2. 高 Delta: 即使像素深度跳变很大(80mm内)，也强行平滑，不让它乱跳
+        self.temporal_filter.set_option(rs.option.filter_smooth_delta, 20)
+        
+        # 3. 持久化模式 7 (Persist Indefinitely): 
+        # 如果一个像素这帧突然变黑(无效)，强行保留上一帧的值，填补闪烁的黑洞
+        # 这是消除“对齐边缘闪烁”的最强杀招
+        self.temporal_filter.set_option(rs.option.holes_fill, 7)
+        
         self.is_connected = False
-        self.depth_scale = 0.001 # 默认值
+        self.depth_scale = 0.001
 
     def connect(self):
         print(f"[RealSense] 正在连接设备: {self.device_id if self.device_id else 'Any'} ...")
@@ -30,118 +41,95 @@ class RealSenseCamera(CameraBase):
             self.pipeline = rs.pipeline()
             self.config = rs.config()
 
-            # 绑定序列号
             if self.device_id:
                 self.config.enable_device(str(self.device_id))
             
-            # 配置数据流 (注意：使用传入的 width, height, fps)
+            # 使用 16位 深度格式 (z16) 和 BGR8 颜色格式
             self.config.enable_stream(rs.stream.depth, self.width, self.height, rs.format.z16, self.fps)
             self.config.enable_stream(rs.stream.color, self.width, self.height, rs.format.bgr8, self.fps)
             
-            # 启动管道
             profile = self.pipeline.start(self.config)
             
-            # 获取深度比例系数
-            depth_sensor = profile.get_device().first_depth_sensor()
+            device = profile.get_device()
+            depth_sensor = device.first_depth_sensor()
+            rgb_sensor = device.first_color_sensor()
+
+            # --- 激光控制逻辑 ---
+            if depth_sensor.supports(rs.option.emitter_enabled):
+                if self.laser_on:
+                    print(f"   🔦 [{self.device_id}] 激光: ON (主光源)")
+                    depth_sensor.set_option(rs.option.emitter_enabled, 1.0)
+                    if depth_sensor.supports(rs.option.laser_power):
+                        depth_sensor.set_option(rs.option.laser_power, 360) 
+                else:
+                    print(f"   🌑 [{self.device_id}] 激光: OFF (被动模式)")
+                    depth_sensor.set_option(rs.option.emitter_enabled, 0.0)
+
+            # High Density 预设 (有助于填充)
+            if depth_sensor.supports(rs.option.visual_preset):
+                depth_sensor.set_option(rs.option.visual_preset, 4)
+
+            # 50Hz 防频闪
+            if rgb_sensor.supports(rs.option.power_line_frequency):
+                rgb_sensor.set_option(rs.option.power_line_frequency, 1)
+
             self.depth_scale = depth_sensor.get_depth_scale()
             
-            # 关闭 RGB 自动曝光优先 (稳定 FPS)
-            rgb_sensor = profile.get_device().first_color_sensor()
-            if rgb_sensor.supports(rs.option.auto_exposure_priority):
-                rgb_sensor.set_option(rs.option.auto_exposure_priority, 0)
-            
-            # 初始化对齐 (深度对齐到彩色)
+            # 创建对齐对象
             self.align = rs.align(rs.stream.color)
             
             self.is_connected = True
             
-            # 预热相机
-            print(f"[RealSense] {self.device_id} 正在预热...")
+            print(f"[RealSense] {self.device_id} 预热中...")
             for _ in range(30):
                 self.pipeline.wait_for_frames()
-                
-            print(f"[RealSense] {self.device_id} 连接成功且已就绪。")
+            print(f"[RealSense] {self.device_id} 就绪。")
             
         except Exception as e:
             print(f"[RealSense] {self.device_id} 连接失败: {e}")
             self.is_connected = False
-            # 这里可以选择抛出异常，或者在外部处理
             raise e
 
     def get_data(self):
-        """
-        实现父类方法：返回包含 color, depth, timestamp 的字典
-        """
         if not self.is_connected:
-            print("[RealSense] 错误：尝试从断开的相机获取数据")
             return None
-
         try:
-            # 1. 阻塞等待帧 (超时 5000ms)
-            frames = self.pipeline.wait_for_frames()
+            # 保持 2000ms 超时以防 USB 拥堵
+            frames = self.pipeline.wait_for_frames(timeout_ms=2000)
             
-            # 2. 对齐处理
+            # ✅ 1. 对齐 (Align)
+            # 这是一个 CPU 密集型操作，会将深度图变换到 RGB 坐标系下
             aligned_frames = self.align.process(frames)
+            
             aligned_depth_frame = aligned_frames.get_depth_frame()
             color_frame = aligned_frames.get_color_frame()
+            
+            if not aligned_depth_frame or not color_frame: return None
+            
+            # ✅ 2. 时域滤波 (Temporal Filter)
+            # 在对齐之后执行，用于消除因重投影产生的边缘噪点和闪烁
+            # 注意：滤波后的结果需要赋值回去
+            aligned_depth_frame = self.temporal_filter.process(aligned_depth_frame)
 
-            # 验证数据有效性
-            if not aligned_depth_frame or not color_frame:
-                return None
-
-            # 3. 转换为 Numpy 数组
+            # 3. 转 Numpy
             depth_image = np.array(aligned_depth_frame.get_data())
             color_image = np.array(color_frame.get_data())
-            
-            # 4. 获取时间戳 (秒)
-            timestamp_ms = frames.get_timestamp()
-            timestamp_s = timestamp_ms / 1000.0
+            timestamp_s = frames.get_timestamp() / 1000.0
 
-            # 5. 返回字典 (替代原本的 CameraData 类)
             return {
                 'color_img': color_image,
                 'depth_img': depth_image,
                 'timestamp': timestamp_s
             }
-
-        except RuntimeError as e:
-            print(f"[RealSense] {self.device_id} 获取帧超时或错误: {e}")
+        except RuntimeError:
+            return None
+        except Exception as e:
+            # print(f"Error: {e}")
             return None
 
     def close(self):
         if self.is_connected and self.pipeline:
-            try:
-                self.pipeline.stop()
-            except Exception:
-                pass # 忽略关闭时的错误
+            try: self.pipeline.stop()
+            except: pass
             self.is_connected = False
-            print(f"[RealSense] {self.device_id} 已断开连接。")
-
-# --- 简单测试 ---
-# if __name__ == "__main__":
-#     import cv2
-    
-#     # 实例化并连接 (注意：如果你在多相机环境，记得在这里传 fps=15)
-#     cam = RealSenseCamera(width=640, height=480, fps=30) 
-    
-#     try:
-#         cam.connect()
-#         while True:
-#             data = cam.get_data() # 现在 data 是一个字典
-            
-#             if data is not None:
-#                 color = data['color_img']
-#                 depth = data['depth_img']
-#                 ts = data['timestamp']
-                
-#                 # 简单显示彩色图
-#                 cv2.putText(color, f"TS: {ts:.2f}", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
-#                 cv2.imshow("Test", color)
-            
-#             if cv2.waitKey(1) == ord('q'):
-#                 break
-#     except Exception as e:
-#         print(f"Main Loop Error: {e}")
-#     finally:
-#         cam.close()
-#         cv2.destroyAllWindows()
+            print(f"[RealSense] {self.device_id} 断开。")
