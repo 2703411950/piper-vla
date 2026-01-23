@@ -65,7 +65,7 @@ def stop_devices(left_arm, right_arm, cameras):
         logger.error(f"关闭设备时发生错误: {e}")
 
 def main():
-    proxy_url = "https://nat-notebook-inspire.sii.edu.cn/ws-6040202d-b785-4b37-98b0-c68d65dd52ce/project-f08dc4e8-c24e-49dd-bf9b-b24eefd7ed5f/user-c544f38e-05a6-49f5-88a8-77b047301bc4/vscode/476ccd6a-ff1b-4b9a-a166-df38ffe4ac48/7a8f2831-368b-40a1-b16a-a9bab38287fb/proxy/8000/"
+    proxy_url = "https://nat-notebook-inspire.sii.edu.cn/ws-6040202d-b785-4b37-98b0-c68d65dd52ce/project-3cc580f0-7528-47d3-8456-ed6994854373/user-c544f38e-05a6-49f5-88a8-77b047301bc4/vscode/d1da3813-0b66-47c4-8f1d-9c084003107b/d5fc2dba-3ad6-4ea3-9823-945ba77bc8ba/proxy/8000/"
     # 初始化客户端
     client = InferenceClient(server_url=proxy_url)
     

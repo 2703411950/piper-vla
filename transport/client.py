@@ -1,6 +1,7 @@
 # transport/client.py
 import requests
 import logging
+import numpy
 # 【修改】引入新的序列化工具
 from .protocol import packb, unpackb
 
@@ -51,9 +52,9 @@ class InferenceClient:
             # image_wrist = input_data['rgb_image'].get('left') or input_data['rgb_image'].get('wrist')
             
             # 正确写法: 显式判断 None
-            image_wrist = input_data['rgb_image'].get('left')
-            if image_wrist is None:
-                image_wrist = input_data['rgb_image'].get('wrist')
+            image_wrist = input_data['rgb_image'].get('right')
+            # if image_wrist is None:
+            #     image_wrist = input_data['rgb_image'].get('wrist')
                 
             # 如果还是 None (例如只有单臂)，为了防止序列化报错，可以给个 None 或者全黑图
             # 这里假设如果没图就给 None，服务端处理
