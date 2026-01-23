@@ -9,8 +9,8 @@ logger = logging.getLogger(__name__)
 
 class RobotController:
     def __init__(self, 
-                 left_arm, right_arm, 
-                 main_cam, left_cam, right_cam, 
+                 left_arm=None, right_arm=None, 
+                 main_cam=None, left_cam=None, right_cam=None, 
                  arm_buffer_size=400,  # 200Hz * 2s = 400
                  cam_buffer_size=60):  # 30Hz * 2s = 60
         
@@ -228,6 +228,78 @@ class RobotController:
 
         return frame_data
         
+
+    def collect_mock_data(self):
+        """
+        【Mock 模式】
+        绕过真实硬件，直接返回随机生成的伪数据，保持数据结构完全一致。
+        """
+        # ----------------配置项----------------
+        IMG_H, IMG_W = 480, 640  # 假设的分辨率
+        ARM_DOF = 6              # 假设机械臂自由度 (例如 UR5 或 xArm6)
+        # -------------------------------------
+
+        # 1. 生成基准时间 (模拟 Main Cam 时间戳)
+        anchor_ts = time.time()
+
+        # 2. 模拟机械臂数据 (随机生成关节角度和夹爪开度)
+        # 假设关节范围 -1.0 到 1.0，夹爪范围 0 到 100mm
+        l_arm_feat = {
+            'joint_deg': np.random.uniform(-1.0, 1.0, size=(ARM_DOF,)).tolist(),
+            'gripper_mm': np.random.uniform(0, 100)
+        }
+        r_arm_feat = {
+            'joint_deg': np.random.uniform(-1.0, 1.0, size=(ARM_DOF,)).tolist(),
+            'gripper_mm': np.random.uniform(0, 100)
+        }
+
+        # 3. 模拟图像数据 (生成随机噪声图)
+        # RGB: uint8 [0, 255], 形状 (H, W, 3)
+        mock_rgb = np.random.randint(0, 255, (IMG_H, IMG_W, 3), dtype=np.uint8)
+        
+        # Depth: float 或 uint16, 形状 (H, W)
+        mock_depth = np.random.rand(IMG_H, IMG_W).astype(np.float32)
+
+        # 4. 组装最终格式 (与原代码完全一致)
+        frame_data = {
+            'timestamp': anchor_ts,  # 模拟的时间戳
+            
+            # 状态
+            'state': {
+                'left': l_arm_feat,
+                'right': r_arm_feat
+            },
+            
+            # 图像 (为了演示，所有相机都返回相同的随机图，实际可按需生成不同的)
+            'rgb_image': {
+                'main': mock_rgb.copy(),
+                'left': mock_rgb.copy(),
+                'right': mock_rgb.copy()
+            },
+            'depth_image': {
+                'main': mock_depth.copy(),
+                'left': mock_depth.copy(),
+                'right': mock_depth.copy()
+            },
+            
+            'instruction': "mock instruction", # 模拟指令
+            
+            # 辅助：QPos 拼接 (保持原有逻辑)
+            # 顺序: [Left Joint, Left Gripper, Right Joint, Right Gripper]
+            'qpos': np.concatenate([
+                np.array(l_arm_feat['joint_deg']),
+                np.array([l_arm_feat['gripper_mm']]),
+                np.array(r_arm_feat['joint_deg']),
+                np.array([r_arm_feat['gripper_mm']])
+            ])
+        }
+
+        # 模拟实际采集的耗时 (可选，例如 sleep 0.03s 模拟 30fps)
+        # time.sleep(0.033) 
+
+        return frame_data
+
+
     def execute_action_chunk(self, result):
         """
         :param control_frequency: 模型训练时的控制频率 (例如 ACT 通常是 50Hz, OpenVLA 是 5-10Hz)
@@ -238,8 +310,11 @@ class RobotController:
         for i, action_step in enumerate(actions):
             logger.info(f"[RobotController] Executing action step {i+1}/{len(actions)}")
             # self.execute_action(action_step)
+            start = time.time()
             self.arms['right'].execute_action(action_step)
-            time.sleep(0.001)
+            end = time.time()
+            print(f"exection cost : {end - start}")
+            time.sleep(1/30)
 
 
 if __name__ == "__main__":
