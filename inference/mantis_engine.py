@@ -3,6 +3,7 @@ import logging
 import numpy as np
 import json
 import os
+import time
 from PIL import Image
 from typing import Optional, Dict, Any
 from torchvision.transforms import v2
@@ -81,13 +82,16 @@ class MantisEngine(EngineBase):
             self.norm_stats = json.load(f)
             
         # 自动确定 unnorm_key (对应源码 _check_unnorm_key)
-        if len(self.norm_stats) == 1:
-            self.unnorm_key = next(iter(self.norm_stats.keys()))
-        else:
-            # 简单起见，默认取第一个，实际生产可能需要配置指定
-            self.unnorm_key = list(self.norm_stats.keys())[0]
-            logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
-
+        # if len(self.norm_stats) == 1:
+        #     self.unnorm_key = next(iter(self.norm_stats.keys()))
+        # else:
+        #     # 简单起见，默认取第一个，实际生产可能需要配置指定
+        #     # self.unnorm_key = list(self.norm_stats.keys())[0]
+        #     self.unnorm_key = "aloha_goods"
+            
+        #     logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
+        self.unnorm_key = "aloha_goods"
+        
     def _preprocess(self, inputs: dict):
         """
         支持 image_main 和 image_wrist 两个视角
@@ -98,9 +102,47 @@ class MantisEngine(EngineBase):
         image_wrist = inputs['image_wrist']  # (H, W, 3) uint8
         instruction = inputs.get('instruction', "")
 
-        # 旋转180度，保持和训练一致
-        image_main = image_main[::-1, ::-1].copy()
-        image_wrist = image_wrist[::-1, ::-1].copy()
+        # ------------------- 新增日志与保存逻辑 Start -------------------
+        # try:
+        #     # 1. 准备保存目录
+        #     log_dir = "log"
+        #     if not os.path.exists(log_dir):
+        #         os.makedirs(log_dir)
+
+        #     # 生成时间戳 ID，避免文件名冲突
+        #     timestamp = time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
+
+        #     # 2. 写入日志
+        #     logger.info(f"[{timestamp}] Processing Instruction: {instruction}")
+            
+        #     # 记录 Main 图像信息
+        #     logger.info(f"[{timestamp}] Image Main Shape: {image_main.shape}, Dtype: {image_main.dtype}")
+        #     logger.info(f"[{timestamp}] Image Main Stats - Min: {image_main.min()}, Max: {image_main.max()}, Mean: {image_main.mean():.2f}")
+        #     # 注意：直接打印完整数组非常大，这里打印 Numpy 的默认摘要视图
+        #     logger.info(f"[{timestamp}] Image Main Array Content:\n{image_main}")
+
+        #     # 记录 Wrist 图像信息
+        #     logger.info(f"[{timestamp}] Image Wrist Shape: {image_wrist.shape}, Dtype: {image_wrist.dtype}")
+        #     logger.info(f"[{timestamp}] Image Wrist Stats - Min: {image_wrist.min()}, Max: {image_wrist.max()}, Mean: {image_wrist.mean():.2f}")
+        #     logger.info(f"[{timestamp}] Image Wrist Array Content:\n{image_wrist}")
+
+        #     # 3. 保存图像到 log 目录
+        #     save_path_main = os.path.join(log_dir, f"img_main_{timestamp}.jpg")
+        #     save_path_wrist = os.path.join(log_dir, f"img_wrist_{timestamp}.jpg")
+
+        #     # 将 numpy 数组转换为 PIL 图片并保存
+        #     Image.fromarray(image_main).save(save_path_main)
+        #     Image.fromarray(image_wrist).save(save_path_wrist)
+            
+        #     logger.info(f"[{timestamp}] Saved debug images to: {save_path_main}, {save_path_wrist}")
+
+        # except Exception as e:
+        #     logger.error(f"Error logging/saving debug info: {e}")
+        # ------------------- 新增日志与保存逻辑 End -------------------
+
+        # 旋转180度，保持和训练一致 (注释掉的部分保持原样)
+        # image_main = image_main[::-1, ::-1].copy()
+        # image_wrist = image_wrist[::-1, ::-1].copy()
 
         # 推荐的新写法，替换 ToTensor
         to_tensor = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True)])
@@ -118,7 +160,7 @@ class MantisEngine(EngineBase):
             "image_tensor_list": [[image_main_tensor, image_wrist_tensor]],
             "instruction": instruction
         }
-
+        
     def _postprocess(self, output_action, relation, num_patches):
         """
         执行反归一化逻辑 (Un-normalization)
@@ -137,9 +179,10 @@ class MantisEngine(EngineBase):
         
         # 夹爪二值化处理
         # 源码: unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, -1.0, 1.0)
-        unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, -1.0, 1.0)
+        unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, 0.0, 1.0)
 
         # 这里我们只返回动作，忽略 attention relation，除非业务需要
+        logger.info(f'unnorm actions: {unnorm_actions}')
         return unnorm_actions
 
     @torch.no_grad()
@@ -159,7 +202,7 @@ class MantisEngine(EngineBase):
                 caption=processed_input['instruction'],
                 input_images=processed_input['image_tensor_list'],
                 num_images_per_prompt=1,
-                gap=4, # 源码默认值
+                gap=25, # 源码默认值
                 eval_mode=None # 默认为 None
             )
 
