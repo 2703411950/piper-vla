@@ -1,8 +1,10 @@
-from drivers.base import ArmBase
-from piper_sdk.interface.piper_interface_v2 import C_PiperInterface_V2
-from piper_sdk.utils.logger_mag import LogLevel
+from .base import ArmBase
+# from piper_sdk.interface.piper_interface_v2 import C_PiperInterface_V2
+# from piper_sdk.utils.logger_mag import LogLevel
+from piper_sdk import C_PiperInterface_V2, LogLevel
 from typing import Dict, Any, Optional, List
 import math
+import time
 
 
 def _enum_to_name(x: Any) -> Any:
@@ -76,7 +78,7 @@ class PiperArm(ArmBase):
 
         gmsg = self.driver.GetArmGripperMsgs()  
         ts_gripper: Optional[float] = gmsg.time_stamp
-        g = gmsg.gripper_state  
+        g = gmsg.gripper_state
 
         stroke_mm = g.grippers_angle * 1e-3     # 0.001 mm -> mm
         effort_Nm = g.grippers_effort * 1e-3    # 0.001 -> Nm 
@@ -135,10 +137,58 @@ class PiperArm(ArmBase):
             },
         }
 
-    def execute_action(self):
-        raise NotImplementedError("")
+    def execute_action(self, action: List):
+
+        print('right arm execute_action:', action)
+
+        while(not self.driver.EnablePiper()):
+            time.sleep(0.0005)
+        self.driver.GripperCtrl(0,1000,0x01, 0)
+        factor = 57295.7795 #1000*180/3.1415926
+            
+        joint_0 = round(action[0]*factor)
+        joint_1 = round(action[1]*factor)
+        joint_2 = round(action[2]*factor)
+        joint_3 = round(action[3]*factor)
+        joint_4 = round(action[4]*factor)
+        joint_5 = round(action[5]*factor)
+        joint_6 = round(action[6]*70*1000)
+        self.driver.MotionCtrl_2(0x01, 0x01, 100, 0x00)
+        self.driver.JointCtrl(joint_0, joint_1, joint_2, joint_3, joint_4, joint_5)
+        self.driver.GripperCtrl(abs(joint_6), 1000, 0x01, 0)
+        print(self.driver.GetArmStatus())
+
+        # time.sleep(0.0005)
 
     def close(self):
         if self._connected:
             self.driver.DisconnectPort()
             self._connected = False
+
+if __name__ == '__main__':
+    pa = PiperArm('can0')
+
+    total_time = 0.0
+    time_list = []
+
+    for i in range(101):
+        start = time.time()
+        # res = pa.driver.GetArmGripperMsgs()
+        res = pa.get_state()
+        end = time.time()
+        single_time = end - start
+        
+        # 跳过第1次执行的耗时统计
+        if i > 0:
+            total_time += single_time
+            time_list.append(single_time)
+
+    # 计算99次的平均耗时
+    avg_time = total_time / 100
+    print(f"排除首次冷启动后, 100次平均耗时: {avg_time:.10f}秒")
+
+
+    # print(pa.driver.GetArmGripperMsgs()) 
+
+    # print(pa.get_state())
+    

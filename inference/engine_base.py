@@ -4,16 +4,14 @@ import logging
 import torch
 import numpy as np
 
+logger = logging.getLogger(__name__)
+
 class EngineBase(ABC):
     def __init__(self, model_path: str, device: str = "cuda"):
         self.model_path = model_path
         self.device = device
         self.model = None
         self.is_ready = False
-        
-        # 配置日志
-        logging.basicConfig(level=logging.INFO)
-        self.logger = logging.getLogger(self.__class__.__name__)
 
     @abstractmethod
     def load_model(self):
@@ -26,15 +24,15 @@ class EngineBase(ABC):
         """
         进行一次空跑，消除 CUDA Lazy Loading 带来的首帧延迟。
         """
-        self.logger.info("Warming up engine...")
+        logger.info("Warming up engine...")
         try:
             # 构造一个假的输入数据进行一次推理
             dummy_input = self._get_dummy_input()
             self.predict(dummy_input)
             self.is_ready = True
-            self.logger.info("Engine warmup completed.")
+            logger.info("Engine warmup completed.")
         except Exception as e:
-            self.logger.error(f"Warmup failed: {e}")
+            logger.error(f"Warmup failed: {e}")
 
     @abstractmethod
     def predict(self, input_data: dict) -> dict:

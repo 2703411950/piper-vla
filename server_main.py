@@ -1,7 +1,19 @@
 # server_main.py
+import sys
+import logging
 from transport.server import HTTPServer
 from inference.mantis_engine import MantisEngine
 import numpy as np
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
+    handlers=[
+        logging.FileHandler("log/robot_operation.log"),
+        logging.StreamHandler(sys.stdout)
+    ]
+)
+logger = logging.getLogger("RobotMain")
 
 # 模拟一个 VLA 模型类
 class MockVLAModel:
@@ -14,8 +26,8 @@ class MockVLAModel:
 
 def main():
     engine = MantisEngine(
-        model_path="/data1/cyy/models/Yysrc/LIBERO-Spatial",  # 替换为实际路径
-        norm_file_path="/data1/cyy/piper-vla/inference/mantis_models/norm_stats.json"  # 替换为实际路径
+        model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_put_the_bottle_on_the_box_image_action/mantis_put_the_bottle_on_the_box_image_action/checkpoint-1500",  # 替换为实际路径
+        norm_file_path="inference/mantis_models/norm_stats.json"  # 替换为实际路径
     )
     engine.load_model()
     engine.warmup()
