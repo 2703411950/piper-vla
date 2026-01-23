@@ -9,7 +9,7 @@ logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
     handlers=[
-        logging.FileHandler("robot_operation.log"),
+        logging.FileHandler("log/robot_operation.log"),
         logging.StreamHandler(sys.stdout)
     ]
 )
@@ -26,8 +26,8 @@ class MockVLAModel:
 
 def main():
     engine = MantisEngine(
-        model_path="/data1/cyy/models/Yysrc/LIBERO-Spatial",  # 替换为实际路径
-        norm_file_path="/data1/cyy/piper-vla/inference/mantis_models/norm_stats.json"  # 替换为实际路径
+        model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_bottles2/mantis_libero_spatial_image_action/checkpoint-2000",  # 替换为实际路径
+        norm_file_path="inference/mantis_models/norm_stats.json"  # 替换为实际路径
     )
     engine.load_model()
     engine.warmup()
