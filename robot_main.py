@@ -5,6 +5,7 @@ import time
 import json
 import logging
 import sys
+import os
 
 
 logging.basicConfig(
@@ -64,7 +65,7 @@ def stop_devices(left_arm, right_arm, cameras):
         logger.error(f"关闭设备时发生错误: {e}")
 
 def main():
-    proxy_url = "https://nat-notebook-inspire.sii.edu.cn/ws-6040202d-b785-4b37-98b0-c68d65dd52ce/project-f08dc4e8-c24e-49dd-bf9b-b24eefd7ed5f/user-c544f38e-05a6-49f5-88a8-77b047301bc4/vscode/476ccd6a-ff1b-4b9a-a166-df38ffe4ac48/7a8f2831-368b-40a1-b16a-a9bab38287fb/proxy/8000/"
+    proxy_url = "https://nat-notebook-inspire.sii.edu.cn/ws-6040202d-b785-4b37-98b0-c68d65dd52ce/project-3cc580f0-7528-47d3-8456-ed6994854373/user-c544f38e-05a6-49f5-88a8-77b047301bc4/vscode/d1da3813-0b66-47c4-8f1d-9c084003107b/d5fc2dba-3ad6-4ea3-9823-945ba77bc8ba/proxy/8000/"
     # 初始化客户端
     client = InferenceClient(server_url=proxy_url)
     
@@ -77,9 +78,9 @@ def main():
         # left_arm, right_arm, cameras = start_devices()
         
         # 2. 启动控制器线程
-        # rc = RobotController(left_arm, right_arm, cameras["main"], cameras["left"], cameras["right"])
-        rc = RobotController()
-        # rc.start()
+        rc = RobotController(left_arm, right_arm, cameras["main"], cameras["left"], cameras["right"])
+        # rc = RobotController()
+        rc.start()
 
         logger.info("🚀 系统就绪，开始进入推理循环 (按 Ctrl+C 停止)...")
         
@@ -91,8 +92,8 @@ def main():
             
             # A. 收集数据
             logger.debug(f"[{step_count}] Collecting data...")
-            # input_data = rc.collect_data()
-            input_data = rc.collect_mock_data()
+            input_data = rc.collect_data()
+            # input_data = rc.collect_mock_data()
             
             if input_data is None:
                 logger.warning(f"[{step_count}] 数据收集失败 (传感器未同步)，跳过本帧...")
@@ -100,10 +101,10 @@ def main():
                 continue
 
             # B. 添加指令 (如果是固定指令)
-            input_data['instruction'] = "Move to the target position"
+            input_data['instruction'] = "Pick up both bottles and put down"
             
             # C. 发送推理请求
-            # logger.info(f"[{step_count}] Sending request...")
+            logger.info(f"[{step_count}] Sending request...")
             inf_start = time.time()
             try:
                 result = client.predict(input_data)
@@ -128,9 +129,9 @@ def main():
     finally:
         # 无论如何（正常退出或报错）都执行清理
         if rc:
-            # rc.stop()
+            rc.stop()
             pass
-        # stop_devices(left_arm, right_arm, cameras)
+        stop_devices(left_arm, right_arm, cameras)
         logger.info("程序已结束。")
 
 if __name__ == "__main__":
