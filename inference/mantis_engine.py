@@ -1,15 +1,40 @@
 import torch
+import logging
 import numpy as np
 import json
 import os
+import time
 from PIL import Image
 from typing import Optional, Dict, Any
 from torchvision.transforms import v2
+from torchvision.transforms.functional import to_tensor
+from torchvision.transforms import functional
 
 # 导入你提供的源码类
 # 假设你的源码在 models.mantis_src 包下
 from .mantis_models.mantis import Mantis
 from .engine_base import EngineBase
+
+logger = logging.getLogger(__name__)
+
+
+def resize_with_pad(img, size):
+    h, w = functional.get_image_size(img)[::-1]
+    s = size / max(h, w)
+    nh, nw = int(h * s), int(w * s)
+
+    img = v2.Resize((nh, nw))(img)
+    return functional.pad(
+        img,
+        [(size - nw) // 2, (size - nh) // 2,
+         (size - nw + 1) // 2, (size - nh + 1) // 2],
+        fill=0
+    )
+
+
+def _make_transform(size):
+    return v2.Compose([lambda img: resize_with_pad(img, size)])
+
 
 class MantisEngine(EngineBase):
     def __init__(
@@ -36,7 +61,7 @@ class MantisEngine(EngineBase):
         self.unnorm_key = None # 用于缓存当前使用的数据集 key
 
     def load_model(self):
-        self.logger.info(f"Loading Mantis base model from: {self.model_path}")
+        logger.info(f"Loading Mantis base model from: {self.model_path}")
         
         input_size = self.target_image_size // self.vae_downsample_f
 
@@ -52,11 +77,11 @@ class MantisEngine(EngineBase):
         # 对应源码: state_dict = torch.load(...)
         full_ckpt_path = os.path.join(self.model_path, self.checkpoint_sub_path)
         if os.path.exists(full_ckpt_path):
-            self.logger.info(f"Loading fine-tuned weights from: {full_ckpt_path}")
+            logger.info(f"Loading fine-tuned weights from: {full_ckpt_path}")
             state_dict = torch.load(full_ckpt_path, map_location='cpu')
             self.model.load_state_dict(state_dict)
         else:
-            self.logger.warning(f"Checkpoint not found at {full_ckpt_path}, using base weights.")
+            logger.warning(f"Checkpoint not found at {full_ckpt_path}, using base weights.")
 
         # 3. 内存优化 (删除推理不需要的模块)
         # 对应源码: del self.model.model.transformer ...
@@ -73,18 +98,22 @@ class MantisEngine(EngineBase):
 
         # 5. 加载归一化统计数据
         # 对应源码: with open(norm_file_path, "r") as f ...
-        self.logger.info(f"Loading norm stats from: {self.norm_file_path}")
+        logger.info(f"Loading norm stats from: {self.norm_file_path}")
         with open(self.norm_file_path, "r") as f:
             self.norm_stats = json.load(f)
             
         # 自动确定 unnorm_key (对应源码 _check_unnorm_key)
-        if len(self.norm_stats) == 1:
-            self.unnorm_key = next(iter(self.norm_stats.keys()))
-        else:
-            # 简单起见，默认取第一个，实际生产可能需要配置指定
-            self.unnorm_key = list(self.norm_stats.keys())[0]
-            self.logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
-
+        # if len(self.norm_stats) == 1:
+        #     self.unnorm_key = next(iter(self.norm_stats.keys()))
+        #     logger.info(f"unnorm_key: {self.unnorm_key}")
+        # else:
+        #     # 简单起见，默认取第一个，实际生产可能需要配置指定
+        #     self.unnorm_key = list(self.norm_stats.keys())[0]
+        #     logger.info(f"unnorm_key: {self.unnorm_key}")
+        self.unnorm_key = "put_the_bottle_on_the_box"
+            
+        # logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
+        
     def _preprocess(self, inputs: dict):
         """
         支持 image_main 和 image_wrist 两个视角
@@ -95,18 +124,52 @@ class MantisEngine(EngineBase):
         image_wrist = inputs['image_wrist']  # (H, W, 3) uint8
         instruction = inputs.get('instruction', "")
 
-        # 旋转180度，保持和训练一致
-        image_main = image_main[::-1, ::-1].copy()
-        image_wrist = image_wrist[::-1, ::-1].copy()
+        # # ------------------- 新增日志与保存逻辑 Start -------------------
+        # try:
+        #     # 1. 准备保存目录
+        #     log_dir = "log"
+        #     if not os.path.exists(log_dir):
+        #         os.makedirs(log_dir)
+
+        #     # 生成时间戳 ID，避免文件名冲突
+        #     timestamp = time.strftime("%Y%m%d_%H%M%S") + f"_{int(time.time() * 1000) % 1000:03d}"
+
+        #     # 2. 写入日志
+        #     logger.info(f"[{timestamp}] Processing Instruction: {instruction}")
+            
+        #     # 记录 Main 图像信息
+        #     logger.info(f"[{timestamp}] Image Main Shape: {image_main.shape}, Dtype: {image_main.dtype}")
+        #     logger.info(f"[{timestamp}] Image Main Stats - Min: {image_main.min()}, Max: {image_main.max()}, Mean: {image_main.mean():.2f}")
+        #     # 注意：直接打印完整数组非常大，这里打印 Numpy 的默认摘要视图
+        #     logger.info(f"[{timestamp}] Image Main Array Content:\n{image_main}")
+
+        #     # 记录 Wrist 图像信息
+        #     logger.info(f"[{timestamp}] Image Wrist Shape: {image_wrist.shape}, Dtype: {image_wrist.dtype}")
+        #     logger.info(f"[{timestamp}] Image Wrist Stats - Min: {image_wrist.min()}, Max: {image_wrist.max()}, Mean: {image_wrist.mean():.2f}")
+        #     logger.info(f"[{timestamp}] Image Wrist Array Content:\n{image_wrist}")
+
+        #     # 3. 保存图像到 log 目录
+        #     save_path_main = os.path.join(log_dir, f"img_main_{timestamp}.jpg")
+        #     save_path_wrist = os.path.join(log_dir, f"img_wrist_{timestamp}.jpg")
+
+        #     # 将 numpy 数组转换为 PIL 图片并保存
+        #     Image.fromarray(image_main).save(save_path_main)
+        #     Image.fromarray(image_wrist).save(save_path_wrist)
+            
+        #     logger.info(f"[{timestamp}] Saved debug images to: {save_path_main}, {save_path_wrist}")
+
+        # except Exception as e:
+        #     logger.error(f"Error logging/saving debug info: {e}")
+        # # ------------------- 新增日志与保存逻辑 End -------------------
+
 
         # 推荐的新写法，替换 ToTensor
-        to_tensor = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True)])
         image_main_tensor = to_tensor(image_main)
         image_wrist_tensor = to_tensor(image_wrist)
 
         # resize和center crop
-        primary_image_transform = v2.Compose([v2.Resize(512), v2.CenterCrop(512)])
-        wrist_image_transform = v2.Compose([v2.Resize(256), v2.CenterCrop(256)])
+        primary_image_transform = _make_transform(512)
+        wrist_image_transform = _make_transform(256)
 
         image_main_tensor = primary_image_transform(image_main_tensor)
         image_wrist_tensor = wrist_image_transform(image_wrist_tensor)
@@ -115,7 +178,7 @@ class MantisEngine(EngineBase):
             "image_tensor_list": [[image_main_tensor, image_wrist_tensor]],
             "instruction": instruction
         }
-
+        
     def _postprocess(self, output_action, relation, num_patches):
         """
         执行反归一化逻辑 (Un-normalization)
@@ -134,9 +197,10 @@ class MantisEngine(EngineBase):
         
         # 夹爪二值化处理
         # 源码: unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, -1.0, 1.0)
-        unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, -1.0, 1.0)
+        # unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, 0.0, 1.0)
 
         # 这里我们只返回动作，忽略 attention relation，除非业务需要
+        logger.info(f'unnorm actions: {unnorm_actions}')
         return unnorm_actions
 
     @torch.no_grad()
@@ -156,7 +220,7 @@ class MantisEngine(EngineBase):
                 caption=processed_input['instruction'],
                 input_images=processed_input['image_tensor_list'],
                 num_images_per_prompt=1,
-                gap=4, # 源码默认值
+                gap=25, # 源码默认值
                 eval_mode=None # 默认为 None
             )
 
@@ -200,4 +264,4 @@ if __name__ == "__main__":
     }
 
     output = engine.predict(test_input)
-    print("Predicted action:", output["action"])
+    logger.info("Predicted action:", output["action"])

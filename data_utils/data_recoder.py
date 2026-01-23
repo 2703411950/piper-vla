@@ -1,10 +1,13 @@
 import h5py
 import time
+import logging
 import numpy as np
 import os
 import threading
 import bisect
 from drivers.camera import RealSenseCamera
+
+logger = logging.getLogger(__name__)
 
 # 相机序列号配置
 CAMERA_CONFIG = {
@@ -45,7 +48,7 @@ class DataRecorder:
         self.cameras = {}
         if self.enable_cameras:
             # ✅ 修改 1: 分辨率改为 640x480
-            print(f"\n[Recorder] 初始化 (全线程模式 | Cam: {fps}Hz | Arm: {arm_fps}Hz | 640x480)...")
+            logger.info(f"\n[Recorder] 初始化 (全线程模式 | Cam: {fps}Hz | Arm: {arm_fps}Hz | 640x480)...")
             for name, serial in CAMERA_CONFIG.items():
                 try:
                     is_top = (name == 'top')
@@ -58,12 +61,12 @@ class DataRecorder:
                                         laser_on=is_top)
                     cam.connect()
                     self.cameras[name] = cam
-                    print(f"✅ 相机 [{name}] 就绪")
+                    logger.info(f"✅ 相机 [{name}] 就绪")
                 except Exception as e:
-                    print(f"❌ 相机 [{name}] 初始化失败: {e}")
+                    logger.error(f"❌ 相机 [{name}] 初始化失败: {e}")
                     raise e 
         else:
-            print("\n⚠️ [Recorder] 调试模式: 相机已禁用")
+            logger.info("\n⚠️ [Recorder] 调试模式: 相机已禁用")
 
         self._init_buffer()
         if not os.path.exists(save_dir):
@@ -99,7 +102,7 @@ class DataRecorder:
         if self.cam_thread: self.cam_thread.join()
 
     def _arm_worker(self):
-        print(f"🚀 [Arm Worker] 启动 ({self.arm_fps}Hz)")
+        logger.info(f"🚀 [Arm Worker] 启动 ({self.arm_fps}Hz)")
         dt = 1.0 / self.arm_fps
         while self.running:
             try:
@@ -126,10 +129,11 @@ class DataRecorder:
             self.raw_data[f'{prefix}_joint']['val'].append(val_j)
             self.raw_data[f'{prefix}_grip']['ts'].append(ts_g)
             self.raw_data[f'{prefix}_grip']['val'].append(val_g)
-        except: pass
+        except: 
+            pass
 
     def _camera_worker(self):
-        print(f"📷 [Camera Worker] 启动 ({self.fps}FPS)")
+        logger.info(f"📷 [Camera Worker] 启动 ({self.fps}FPS)")
         while self.running:
             temp_data = {}
             for name, cam in self.cameras.items():
@@ -221,7 +225,7 @@ class DataRecorder:
         
         self.total_frames_written = 0
         self._init_buffer()
-        print(f"[Recorder] 文件已创建: {file_path}")
+        logger.info(f"[Recorder] 文件已创建: {file_path}")
 
     def _process_and_save_chunk(self, chunk_data):
         try:
@@ -247,7 +251,7 @@ class DataRecorder:
             
             self.total_frames_written = new_len
         except Exception as e:
-            print(f"❌ 写入失败: {e}")
+            logger.error(f"❌ 写入失败: {e}")
 
     def _align_chunk_data(self, chunk):
         aligned = { 'action': [], 'qpos': [], 'timestamp': [], 'images': {'top': [], 'left': [], 'right': []}, 'depths': {'top': [], 'left': [], 'right': []} }
