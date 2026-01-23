@@ -7,6 +7,8 @@ import time
 from PIL import Image
 from typing import Optional, Dict, Any
 from torchvision.transforms import v2
+from torchvision.transforms.functional import to_tensor
+from torchvision.transforms import functional
 
 # 导入你提供的源码类
 # 假设你的源码在 models.mantis_src 包下
@@ -14,6 +16,25 @@ from .mantis_models.mantis import Mantis
 from .engine_base import EngineBase
 
 logger = logging.getLogger(__name__)
+
+
+def resize_with_pad(img, size):
+    h, w = functional.get_image_size(img)[::-1]
+    s = size / max(h, w)
+    nh, nw = int(h * s), int(w * s)
+
+    img = v2.Resize((nh, nw))(img)
+    return functional.pad(
+        img,
+        [(size - nw) // 2, (size - nh) // 2,
+         (size - nw + 1) // 2, (size - nh + 1) // 2],
+        fill=0
+    )
+
+
+def _make_transform(size):
+    return v2.Compose([lambda img: resize_with_pad(img, size)])
+
 
 class MantisEngine(EngineBase):
     def __init__(
@@ -84,13 +105,14 @@ class MantisEngine(EngineBase):
         # 自动确定 unnorm_key (对应源码 _check_unnorm_key)
         # if len(self.norm_stats) == 1:
         #     self.unnorm_key = next(iter(self.norm_stats.keys()))
+        #     logger.info(f"unnorm_key: {self.unnorm_key}")
         # else:
         #     # 简单起见，默认取第一个，实际生产可能需要配置指定
-        #     # self.unnorm_key = list(self.norm_stats.keys())[0]
-        #     self.unnorm_key = "aloha_goods"
+        #     self.unnorm_key = list(self.norm_stats.keys())[0]
+        #     logger.info(f"unnorm_key: {self.unnorm_key}")
+        self.unnorm_key = "put_the_bottle_on_the_box"
             
-        #     logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
-        self.unnorm_key = "aloha_goods"
+        # logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
         
     def _preprocess(self, inputs: dict):
         """
@@ -102,7 +124,7 @@ class MantisEngine(EngineBase):
         image_wrist = inputs['image_wrist']  # (H, W, 3) uint8
         instruction = inputs.get('instruction', "")
 
-        # ------------------- 新增日志与保存逻辑 Start -------------------
+        # # ------------------- 新增日志与保存逻辑 Start -------------------
         # try:
         #     # 1. 准备保存目录
         #     log_dir = "log"
@@ -138,20 +160,16 @@ class MantisEngine(EngineBase):
 
         # except Exception as e:
         #     logger.error(f"Error logging/saving debug info: {e}")
-        # ------------------- 新增日志与保存逻辑 End -------------------
+        # # ------------------- 新增日志与保存逻辑 End -------------------
 
-        # 旋转180度，保持和训练一致 (注释掉的部分保持原样)
-        # image_main = image_main[::-1, ::-1].copy()
-        # image_wrist = image_wrist[::-1, ::-1].copy()
 
         # 推荐的新写法，替换 ToTensor
-        to_tensor = v2.Compose([v2.ToImage(), v2.ToDtype(torch.float32, scale=True)])
         image_main_tensor = to_tensor(image_main)
         image_wrist_tensor = to_tensor(image_wrist)
 
         # resize和center crop
-        primary_image_transform = v2.Compose([v2.Resize(512), v2.CenterCrop(512)])
-        wrist_image_transform = v2.Compose([v2.Resize(256), v2.CenterCrop(256)])
+        primary_image_transform = _make_transform(512)
+        wrist_image_transform = _make_transform(256)
 
         image_main_tensor = primary_image_transform(image_main_tensor)
         image_wrist_tensor = wrist_image_transform(image_wrist_tensor)
@@ -179,7 +197,7 @@ class MantisEngine(EngineBase):
         
         # 夹爪二值化处理
         # 源码: unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, -1.0, 1.0)
-        unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, 0.0, 1.0)
+        # unnorm_actions[..., -1] = np.where(unnorm_actions[..., -1] >= 0.5, 0.0, 1.0)
 
         # 这里我们只返回动作，忽略 attention relation，除非业务需要
         logger.info(f'unnorm actions: {unnorm_actions}')
