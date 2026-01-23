@@ -35,7 +35,8 @@ class InferenceClient:
         try:
             image_main = input_data['rgb_image']['main']
             # 注意：请确保 RobotController 里的 key 和这里一致
-            image_wrist = input_data['rgb_image'].get('left') or input_data['rgb_image'].get('wrist')
+            # image_wrist = input_data['rgb_image'].get('right') or input_data['rgb_image'].get('wrist')
+            image_wrist = input_data['rgb_image'].get('right')
             instruction = input_data.get('instruction', "")
             
             # 确保 qpos 存在
