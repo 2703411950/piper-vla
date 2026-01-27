@@ -1,3 +1,4 @@
+from multiprocessing import JoinableQueue
 from .base import ArmBase
 # from piper_sdk.interface.piper_interface_v2 import C_PiperInterface_V2
 # from piper_sdk.utils.logger_mag import LogLevel
@@ -6,6 +7,8 @@ from typing import Dict, Any, Optional, List
 import math
 import time
 
+JOINT_FACTOR = 57295.7795 # 1000 * 180 / 3.1415926
+GRIPPER_FACTOR = 70 * 1000 # 0.001 mm -> mm
 
 def _enum_to_name(x: Any) -> Any:
     return getattr(x, "name", x)
@@ -56,10 +59,10 @@ class PiperArm(ArmBase):
         jmsg = self.driver.GetArmJointMsgs()  
         ts_joint: Optional[float] = jmsg.time_stamp
         j = jmsg.joint_state  
-        joint_raw_mdeg = [j.joint_1, j.joint_2, j.joint_3, j.joint_4, j.joint_5, j.joint_6]  # 0.001 deg
+        joint_raw_mdeg = [j.joint_1 / JOINT_FACTOR, j.joint_2 / JOINT_FACTOR, j.joint_3 / JOINT_FACTOR, j.joint_4 / JOINT_FACTOR, j.joint_5 / JOINT_FACTOR, j.joint_6 / JOINT_FACTOR]  # 0.001 deg
         joint_deg = [v * 1e-3 for v in joint_raw_mdeg]
         joint_rad = [d * DEG2RAD for d in joint_deg]
-
+        
         hmsg = self.driver.GetArmHighSpdInfoMsgs()  
         ts_high: Optional[float] = hmsg.time_stamp
         high_hz = hmsg.Hz
@@ -80,7 +83,7 @@ class PiperArm(ArmBase):
         ts_gripper: Optional[float] = gmsg.time_stamp
         g = gmsg.gripper_state
 
-        stroke_mm = g.grippers_angle * 1e-3     # 0.001 mm -> mm
+        stroke_mm = g.grippers_angle / GRIPPER_FACTOR     # 0.001 mm -> mm
         effort_Nm = g.grippers_effort * 1e-3    # 0.001 -> Nm 
         status_code = getattr(g, "_status_code")  
         foc_status_obj = g.foc_status
@@ -144,15 +147,14 @@ class PiperArm(ArmBase):
         while(not self.driver.EnablePiper()):
             time.sleep(0.0005)
         self.driver.GripperCtrl(0,1000,0x01, 0)
-        factor = 57295.7795 #1000*180/3.1415926
             
-        joint_0 = round(action[0]*factor)
-        joint_1 = round(action[1]*factor)
-        joint_2 = round(action[2]*factor)
-        joint_3 = round(action[3]*factor)
-        joint_4 = round(action[4]*factor)
-        joint_5 = round(action[5]*factor)
-        joint_6 = round(action[6]*70*1000)
+        joint_0 = round(action[0] * JOINT_FACTOR)
+        joint_1 = round(action[1] * JOINT_FACTOR)
+        joint_2 = round(action[2] * JOINT_FACTOR)
+        joint_3 = round(action[3] * JOINT_FACTOR)
+        joint_4 = round(action[4] * JOINT_FACTOR)
+        joint_5 = round(action[5] * JOINT_FACTOR)
+        joint_6 = round(action[6] * GRIPPER_FACTOR)
         self.driver.MotionCtrl_2(0x01, 0x01, 100, 0x00)
         self.driver.JointCtrl(joint_0, joint_1, joint_2, joint_3, joint_4, joint_5)
         self.driver.GripperCtrl(abs(joint_6), 1000, 0x01, 0)
