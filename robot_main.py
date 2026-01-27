@@ -75,7 +75,7 @@ def main():
 
     try:
         # 1. 启动硬件
-        # left_arm, right_arm, cameras = start_devices()
+        left_arm, right_arm, cameras = start_devices()
         
         # 2. 启动控制器线程
         rc = RobotController(left_arm, right_arm, cameras["main"], cameras["left"], cameras["right"])
