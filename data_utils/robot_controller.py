@@ -300,21 +300,70 @@ class RobotController:
         return frame_data
 
 
-    def execute_action_chunk(self, result):
+    # def execute_action_chunk(self, result):
+    #     """
+    #     :param control_frequency: 模型训练时的控制频率 (例如 ACT 通常是 50Hz, OpenVLA 是 5-10Hz)
+    #     """
+    #     actions = result['action']
+
+    #     # 循环执行每一行
+    #     for i, action_step in enumerate(actions):
+    #         logger.info(f"[RobotController] Executing action step {i+1}/{len(actions)}")
+    #         # self.execute_action(action_step)
+    #         start = time.time()
+    #         self.arms['right'].execute_action(action_step)
+    #         end = time.time()
+    #         print(f"exection cost : {end - start}")
+    #         time.sleep(1/30)
+    def execute_action_chunk(self, result, smoothing_alpha=0.7):
         """
-        :param control_frequency: 模型训练时的控制频率 (例如 ACT 通常是 50Hz, OpenVLA 是 5-10Hz)
+        执行动作序列，包含精准计时和平滑滤波
+        :param smoothing_alpha: 平滑系数 (0~1)，越大越接近原始值，越小越平滑但有滞后。推荐 0.5-0.8
         """
         actions = result['action']
+        
+        # 假设控制频率为 30Hz (根据你的 sleep(1/30) 推断)
+        # 如果模型是 50Hz 训练的，请改为 1.0/50.0
+        dt = 1.0 / 30.0 
+        
+        # 精准计时的基准时间
+        next_execution_time = time.time()
+        
+        # 记录上一次的动作，用于平滑
+        if not hasattr(self, '_last_executed_action'):
+            self._last_executed_action = None
 
-        # 循环执行每一行
-        for i, action_step in enumerate(actions):
-            logger.info(f"[RobotController] Executing action step {i+1}/{len(actions)}")
-            # self.execute_action(action_step)
-            start = time.time()
-            self.arms['right'].execute_action(action_step)
-            end = time.time()
-            print(f"exection cost : {end - start}")
-            time.sleep(1/30)
+        for i, raw_action in enumerate(actions):
+            # --- 1. 动作平滑 (EMA Filter) ---
+            if self._last_executed_action is not None:
+                # 简单滤波：当前执行 = alpha * 新指令 + (1-alpha) * 上次指令
+                # 注意：raw_action 是 numpy array 或 list
+                current_action = np.array(raw_action) * smoothing_alpha + \
+                                 np.array(self._last_executed_action) * (1 - smoothing_alpha)
+            else:
+                current_action = raw_action
+            
+            # 更新历史记录
+            self._last_executed_action = current_action
+            
+            # --- 2. 执行动作 ---
+            # 这里的 execute_action 已经是我们优化过的非阻塞版本
+            self.arms['right'].execute_action(current_action)
+            
+            # 左臂逻辑同理，如果需要的话：
+            # if self.arms['left']: self.arms['left'].execute_action(...)
+
+            # --- 3. 精准休眠 (Busy wait 或 sleep 修正) ---
+            next_execution_time += dt
+            time_to_sleep = next_execution_time - time.time()
+            
+            if time_to_sleep > 0:
+                time.sleep(time_to_sleep)
+            else:
+                # 如果代码执行太慢，超过了 dt，就不要 sleep 了，并记录警告
+                # logger.warning(f"Control loop lagging by {-time_to_sleep*1000:.2f}ms")
+                pass
+    
 
 
 if __name__ == "__main__":

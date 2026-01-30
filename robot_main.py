@@ -75,7 +75,7 @@ def main():
 
     try:
         # 1. 启动硬件
-        # left_arm, right_arm, cameras = start_devices()
+        left_arm, right_arm, cameras = start_devices()
         
         # 2. 启动控制器线程
         rc = RobotController(left_arm, right_arm, cameras["main"], cameras["left"], cameras["right"])
@@ -101,7 +101,7 @@ def main():
                 continue
 
             # B. 添加指令 (如果是固定指令)
-            input_data['instruction'] = "Pick up both bottles and put down"
+            input_data['instruction'] = "unscrew the bottle cap"
             
             # C. 发送推理请求
             logger.info(f"[{step_count}] Sending request...")
