@@ -72,6 +72,7 @@ class MantisEngine(EngineBase):
             input_size=input_size,
             ignore_mismatched_sizes=True,
         )
+        self.model.save_split_weights("/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis")
 
         # 2. 加载特定 Checkpoint 权重
         # 对应源码: state_dict = torch.load(...)
@@ -110,7 +111,8 @@ class MantisEngine(EngineBase):
         #     # 简单起见，默认取第一个，实际生产可能需要配置指定
         #     self.unnorm_key = list(self.norm_stats.keys())[0]
         #     logger.info(f"unnorm_key: {self.unnorm_key}")
-        self.unnorm_key = "put_the_bottle_on_the_box"
+        self.unnorm_key = "unscrew_the_bottle_cap"
+        # self.unnorm_key = "unscrew_the_bottle_cap_agibot"
             
         # logger.warning(f"Multiple datasets found, default using: {self.unnorm_key}")
         
