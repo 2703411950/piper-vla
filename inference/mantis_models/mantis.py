@@ -1,4 +1,6 @@
+import os
 import PIL
+import json
 import torch
 import numpy as np
 
@@ -19,7 +21,9 @@ from diffusers.training_utils import (
     compute_density_for_timestep_sampling,
     compute_loss_weighting_for_sd3,
 )
-
+from sglang import Engine
+from sglang.srt.parser.conversation import chat_templates
+from transformers import Qwen2_5_VLForConditionalGeneration
 
 class MantisConfig(MLLMInContextConfig):
     model_type = "mantis"
@@ -108,12 +112,16 @@ class Mantis(PreTrainedModel):
                 module = getattr(self, module_name, None)
                 if module is not None:
                     module.requires_grad_(True)
+        
+        # model_path = "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis/mllm_backbone"
+        # chat_template = "qwen2-vl"
+        # self.mllm_engine = Engine(model_path=model_path, chat_template=chat_template, log_level="warning")
     
     def get_input_embeddings(self):
-        return self.model.mllm_backbone.model.embed_tokens
+        return self.model.mllm_backbone.model.get_input_embeddings()
     
     def set_input_embeddings(self, value):
-        self.model.mllm_backbone.model.embed_tokens = value
+        self.model.mllm_backbone.model.set_input_embeddings(value)
 
     def get_output_embeddings(self):
         return self.model.mllm_backbone.lm_head
@@ -457,6 +465,7 @@ class Mantis(PreTrainedModel):
         )
         return samples
 
+
     def sample_actions(
         self,
         caption="",
@@ -470,6 +479,65 @@ class Mantis(PreTrainedModel):
         gaps = kwargs.get("gap")
         eval_mode = kwargs.get("eval_mode")
         device = next(self.parameters()).device
+    
+        # ==========================================
+        # 新增：动态加载 Checkpoint 逻辑
+        # ==========================================
+        # 获取路径参数
+        # mllm_backbone_path = kwargs.get("mllm_backbone_path")
+        # policy_head_path = kwargs.get("policy_head_path")
+        mllm_backbone_path = "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis/mllm_backbone"
+        policy_head_path = "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis/policy_head.pt"
+
+        # 使用标志位防止在循环调用时重复加载，提高效率
+        # 如果你想每次都强制重新加载，可以在调用前手动设 self._split_weights_loaded = False
+        if (mllm_backbone_path or policy_head_path) and not getattr(self, "_split_weights_loaded", False):
+            print(f"[sample_actions] Detected split weights paths. Loading...")
+            
+            if mllm_backbone_path:
+                print(f"Loading MLLM Backbone from: {mllm_backbone_path}")
+                
+                # 加载 HuggingFace 格式的 Backbone
+                # 显式指定 dtype 和 attention 实现
+                new_backbone = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+                    mllm_backbone_path, 
+                    attn_implementation="sdpa",
+                    torch_dtype=torch.bfloat16 # 推荐与训练时保持一致
+                )
+                
+                # 针对 Qwen2.5-VL 可能需要的特定配置调整
+                if hasattr(new_backbone.model.config, "use_sliding_window"):
+                    new_backbone.model.config.use_sliding_window = False
+                    new_backbone.model.config.sliding_window = None
+                
+                # 替换掉原本的模型组件并移动到正确的设备
+                self.model.mllm_backbone = new_backbone.to(device)
+                self.model.mllm_backbone.eval()
+
+            if policy_head_path:
+                print(f"Loading Policy Head from: {policy_head_path}")
+                # 加载 PyTorch state_dict
+                state_dict = torch.load(policy_head_path, map_location="cpu")
+                
+                # 加载权重到现有的 policy_head 结构中
+                missing, unexpected = self.model.policy_head.load_state_dict(state_dict, strict=False)
+                
+                if missing:
+                    print(f"[Warning] Policy head missing keys: {missing[:5]} ...")
+                if unexpected:
+                    print(f"[Warning] Policy head unexpected keys: {unexpected[:5]} ...")
+                
+                self.model.policy_head.to(device)
+                self.model.policy_head.eval()
+
+            # 标记已加载，避免下次调用时重复加载
+            self._split_weights_loaded = True
+            
+            # 重新获取 device，以防替换后的模型未正确放置
+            device = next(self.parameters()).device
+        # ==========================================
+        # 结束新增逻辑
+        # ==========================================
 
         if not isinstance(caption, list):
             caption = [caption]
@@ -605,3 +673,28 @@ class Mantis(PreTrainedModel):
         ###### Attention Score ######
     
         return actions, relation, num_patches
+    
+    def save_split_weights(self, output_dir: str):
+        os.makedirs(output_dir, exist_ok=True)
+        
+        # 1. 保存 MLLM Backbone
+        mllm_save_path = os.path.join(output_dir, "mllm_backbone")
+        print(f"Saving MLLM Backbone to {mllm_save_path} ...")
+        
+        # 保存权重和模型配置
+        self.model.mllm_backbone.save_pretrained(mllm_save_path)
+        
+        # --- 修复部分：保存 Processor 和 Tokenizer ---
+        # 如果 self.model 有处理器（通常具身智能模型会维护一个 processor）
+        if hasattr(self.model, "processor"):
+            self.model.processor.save_pretrained(mllm_save_path)
+        elif hasattr(self.model, "tokenizer"):
+            self.model.tokenizer.save_pretrained(mllm_save_path)
+            
+        # 如果没有维护 processor 对象，建议手动从原始模型路径拷贝 preprocessor_config.json
+        # -------------------------------------------
+             
+        # 2. 保存 Policy Head
+        policy_head_path = os.path.join(output_dir, "policy_head.pt")
+        print(f"Saving Policy Head to {policy_head_path} ...")
+        torch.save(self.model.policy_head.state_dict(), policy_head_path)
