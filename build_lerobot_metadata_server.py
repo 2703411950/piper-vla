@@ -14,12 +14,7 @@ import cv2
 DATASET_FOLDER_NAME = "datasets/new" 
 
 # 自动计算绝对路径
-# 逻辑：当前代码所在目录 -> 上一级 -> 数据集目录
 ABS_DATASET_ROOT = (Path.cwd().parent / DATASET_FOLDER_NAME).resolve()
-
-# 如果你想确保是基于当前脚本文件的位置，而不是运行命令的位置，可以用这个更稳健的写法：
-# ABS_DATASET_ROOT = (Path(__file__).parent.parent / DATASET_FOLDER_NAME).resolve()
-
 DATASET_ROOT = str(ABS_DATASET_ROOT)
 print(f"📍 锁定数据集绝对路径: {ABS_DATASET_ROOT}")
 
@@ -146,14 +141,12 @@ def main():
             "next.done": df['next.done'].values
         }
         
-        # ✅✅✅ 核心修改：写入服务器绝对路径
+        # 写入服务器绝对路径
         for cam in CAMERA_CONFIG:
             if cam['type'] == 'image':
                 image_paths = []
                 for frame_idx in df['index'].values: 
                     fname = IMAGE_FILENAME_FORMAT.format(index=frame_idx)
-                    # 拼接 ABS_DATASET_ROOT
-                    # 结果: /home/wzj/.../data/new/images/chunk-000/...
                     path_str = f"{ABS_DATASET_ROOT}/images/chunk-{media_chunk_idx:03d}/{cam['name']}/episode_{ep_idx:06d}/{fname}"
                     image_paths.append(path_str)
                 
@@ -164,6 +157,12 @@ def main():
         # B. Metadata
         ep_meta = {
             "episode_index": ep_idx,
+            
+            # ✅✅✅ 修复点：补全所有 LeRobot 需要的索引字段
+            "index": total_frames,
+            "dataset_from_index": total_frames,          # 起始行
+            "dataset_to_index": total_frames + length,   # 结束行 (不包含)
+            
             "tasks": [0],
             "length": length
         }
@@ -209,7 +208,7 @@ def main():
     ep_meta_dir.mkdir(parents=True)
     pd.DataFrame(episodes_meta).to_parquet(ep_meta_dir / "file-000.parquet")
     
-    print(f"🎉 服务器版构建完成！已写入绝对路径: {ABS_DATASET_ROOT}")
+    print(f"🎉 修复完成！已添加 'dataset_to_index' 字段，时间滑窗读取功能应已恢复正常。")
 
 if __name__ == "__main__":
     main()
