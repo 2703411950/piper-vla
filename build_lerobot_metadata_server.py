@@ -10,15 +10,19 @@ import cv2
 # ⚙️ 全局配置
 # =============================================================================
 
-# 👇👇👇 在这里修改你的同级文件夹名字 👇👇👇
+# 👇👇👇 数据集路径配置 👇👇👇
 DATASET_FOLDER_NAME = "datasets/new" 
 
 # 自动计算绝对路径
 ABS_DATASET_ROOT = (Path.cwd().parent / DATASET_FOLDER_NAME).resolve()
 DATASET_ROOT = str(ABS_DATASET_ROOT)
-print(f"📍 锁定数据集绝对路径: {ABS_DATASET_ROOT}")
 
-TASK_DESCRIPTION = "Fold clothes with bimanual robotic arms"
+# ✅✅✅ 核心修改：提取数据集名字作为 Task 描述
+# 例如: "datasets/new" -> "new"
+DATASET_NAME_STR = Path(DATASET_FOLDER_NAME).name 
+print(f"📍 锁定数据集绝对路径: {ABS_DATASET_ROOT}")
+print(f"📝 设定任务名称 (Task Name): '{DATASET_NAME_STR}'")
+
 FPS = 30
 CAMERA_OFFSET = -0.08
 IMAGE_FILENAME_FORMAT = "{index:05d}.png"
@@ -43,10 +47,6 @@ FEATURES = {
     "task_index": {"dtype": "int64", "shape": [1], "names": None},
     "chunk_index": {"dtype": "int64", "shape": [1], "names": None}
 }
-
-# =============================================================================
-# 🛠️ 核心工具
-# =============================================================================
 
 def align_time(arm_df, cam_df):
     target_ts_abs = cam_df['sys_ts'].values + CAMERA_OFFSET
@@ -78,9 +78,6 @@ def calculate_stats(df):
         }
     return stats
 
-# =============================================================================
-# 🚀 主程序
-# =============================================================================
 def main():
     root = Path(DATASET_ROOT)
     meta_dir = root / "meta"
@@ -141,20 +138,14 @@ def main():
             "next.done": df['next.done'].values
         }
         
-        # 写入服务器绝对路径 (Struct 格式)
+        # 写入 Struct 格式图片路径
         for cam in CAMERA_CONFIG:
             if cam['type'] == 'image':
-                image_dicts = [] # 改名为 dicts 以示区别
+                image_dicts = []
                 for frame_idx in df['index'].values: 
                     fname = IMAGE_FILENAME_FORMAT.format(index=frame_idx)
-                    # 拼接 ABS_DATASET_ROOT
                     path_str = f"{ABS_DATASET_ROOT}/images/chunk-{media_chunk_idx:03d}/{cam['name']}/episode_{ep_idx:06d}/{fname}"
-                    
-                    # ✅✅✅ 核心修改：写入字典而不是字符串
-                    # HuggingFace 的 Image 类型期待 {'path': str, 'bytes': bytes} 的结构
-                    # 这样 PyArrow 就能自动推断出这是一个 Struct Column，而不是 String Column
                     image_dicts.append({"path": path_str, "bytes": None})
-                
                 chunk_data[cam['name']] = image_dicts
 
         all_frames_data.append(pd.DataFrame(chunk_data))
@@ -163,8 +154,8 @@ def main():
         ep_meta = {
             "episode_index": ep_idx,
             "index": total_frames,
-            "dataset_from_index": total_frames,          
-            "dataset_to_index": total_frames + length,   
+            "dataset_from_index": total_frames,
+            "dataset_to_index": total_frames + length,
             "tasks": [0],
             "length": length
         }
@@ -181,6 +172,10 @@ def main():
         total_frames += length
 
     print("\n💾 保存数据...")
+    if not all_frames_data:
+        print("❌ 错误: 没有处理任何数据！请检查路径是否正确。")
+        return
+
     full_df = pd.concat(all_frames_data, ignore_index=True)
     data_chunk_dir = data_dir / "chunk-000"
     data_chunk_dir.mkdir(parents=True)
@@ -205,12 +200,20 @@ def main():
     }
     with open(meta_dir / "info.json", 'w') as f: json.dump(info, f, indent=4)
     
-    pd.DataFrame([{"task_index": 0, "task": TASK_DESCRIPTION}]).to_parquet(meta_dir / "tasks.parquet")
+    # ✅✅✅ 核心修改：tasks.parquet
+    # 同时写入 'task' 和 'language_instruction' 字段，防止命名冲突
+    tasks_df = pd.DataFrame([{
+        "task_index": 0, 
+        "task": DATASET_NAME_STR,              # 例如 "new"
+        "language_instruction": DATASET_NAME_STR # 例如 "new"
+    }])
+    tasks_df.to_parquet(meta_dir / "tasks.parquet")
+    
     ep_meta_dir = meta_dir / "episodes" / "chunk-000"
     ep_meta_dir.mkdir(parents=True)
     pd.DataFrame(episodes_meta).to_parquet(ep_meta_dir / "file-000.parquet")
     
-    print(f"🎉 修复完成！已将图片列格式修改为 Struct (path, bytes)，训练代码应可正常读取。")
+    print(f"🎉 构建完成！任务名称已设为: '{DATASET_NAME_STR}'")
 
 if __name__ == "__main__":
     main()
