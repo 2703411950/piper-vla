@@ -141,28 +141,30 @@ def main():
             "next.done": df['next.done'].values
         }
         
-        # 写入服务器绝对路径
+        # 写入服务器绝对路径 (Struct 格式)
         for cam in CAMERA_CONFIG:
             if cam['type'] == 'image':
-                image_paths = []
+                image_dicts = [] # 改名为 dicts 以示区别
                 for frame_idx in df['index'].values: 
                     fname = IMAGE_FILENAME_FORMAT.format(index=frame_idx)
+                    # 拼接 ABS_DATASET_ROOT
                     path_str = f"{ABS_DATASET_ROOT}/images/chunk-{media_chunk_idx:03d}/{cam['name']}/episode_{ep_idx:06d}/{fname}"
-                    image_paths.append(path_str)
+                    
+                    # ✅✅✅ 核心修改：写入字典而不是字符串
+                    # HuggingFace 的 Image 类型期待 {'path': str, 'bytes': bytes} 的结构
+                    # 这样 PyArrow 就能自动推断出这是一个 Struct Column，而不是 String Column
+                    image_dicts.append({"path": path_str, "bytes": None})
                 
-                chunk_data[cam['name']] = image_paths
+                chunk_data[cam['name']] = image_dicts
 
         all_frames_data.append(pd.DataFrame(chunk_data))
         
         # B. Metadata
         ep_meta = {
             "episode_index": ep_idx,
-            
-            # ✅✅✅ 修复点：补全所有 LeRobot 需要的索引字段
             "index": total_frames,
-            "dataset_from_index": total_frames,          # 起始行
-            "dataset_to_index": total_frames + length,   # 结束行 (不包含)
-            
+            "dataset_from_index": total_frames,          
+            "dataset_to_index": total_frames + length,   
             "tasks": [0],
             "length": length
         }
@@ -208,7 +210,7 @@ def main():
     ep_meta_dir.mkdir(parents=True)
     pd.DataFrame(episodes_meta).to_parquet(ep_meta_dir / "file-000.parquet")
     
-    print(f"🎉 修复完成！已添加 'dataset_to_index' 字段，时间滑窗读取功能应已恢复正常。")
+    print(f"🎉 修复完成！已将图片列格式修改为 Struct (path, bytes)，训练代码应可正常读取。")
 
 if __name__ == "__main__":
     main()
