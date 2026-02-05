@@ -111,10 +111,10 @@ class Mantis(PreTrainedModel):
                     module.requires_grad_(True)
     
     def get_input_embeddings(self):
-        return self.model.mllm_backbone.model.embed_tokens
+        return self.model.mllm_backbone.model.language_model.embed_tokens
     
     def set_input_embeddings(self, value):
-        self.model.mllm_backbone.model.embed_tokens = value
+        self.model.mllm_backbone.model.language_model.embed_tokens = value
 
     def get_output_embeddings(self):
         return self.model.mllm_backbone.lm_head
