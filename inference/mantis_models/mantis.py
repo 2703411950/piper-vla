@@ -1,4 +1,5 @@
 import PIL
+import time
 import torch
 import numpy as np
 
@@ -467,6 +468,12 @@ class Mantis(PreTrainedModel):
         num_ddim_steps: int = 10,
         **kwargs,
     ):
+        
+        # [计时] 确保之前的 GPU 操作完成，开始总计时
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        t_total_start = time.time()
+        
         gaps = kwargs.get("gap")
         eval_mode = kwargs.get("eval_mode")
         device = next(self.parameters()).device
@@ -486,6 +493,11 @@ class Mantis(PreTrainedModel):
             ), "input_images needs to be a nested list"
 
         bsz = len(caption)
+        
+        # ==================== 1. Tokenization & Input Prep ====================
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        t_start = time.time()
 
         tokenize_func = self.get_tokenize_fn()
         tokenizer = self.get_tokenizer()
@@ -516,6 +528,13 @@ class Mantis(PreTrainedModel):
             if image_sizes is not None
             else None
         )
+        
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        print(f"[Time] Tokenization & Prep: {(time.time() - t_start) * 1000:.2f} ms")
+
+        # ==================== 2. MLLM Backbone ====================
+        t_start = time.time()
 
         mllm_output = self.model.mllm_backbone(
             input_ids=input_ids,
@@ -525,6 +544,13 @@ class Mantis(PreTrainedModel):
             output_hidden_states=True,
             output_attentions=True,
         )
+        
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        print(f"[Time] MLLM Backbone: {(time.time() - t_start) * 1000:.2f} ms")
+
+        # ==================== 3. Condition Encoding ====================
+        t_start = time.time()
 
         action_prompt_embeds = self.model.encode_condition_action(
             input_ids=input_ids,
@@ -555,6 +581,13 @@ class Mantis(PreTrainedModel):
         else:
             model_kwargs = dict(z=cognition_features)
             sample_fn = self.model.policy_head.net.forward
+            
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        print(f"[Time] Condition Encoding & Setup: {(time.time() - t_start) * 1000:.2f} ms")
+
+        # ==================== 4. Diffusion Sampling ====================
+        t_start = time.time()
 
         # DDIM Sampling
         if use_ddim and num_ddim_steps is not None:
@@ -584,6 +617,13 @@ class Mantis(PreTrainedModel):
         if using_cfg:
             samples, _ = samples.chunk(2, dim=0)
         actions = samples[0].cpu().numpy()
+        
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        print(f"[Time] Diffusion Sampling ({num_ddim_steps} steps): {(time.time() - t_start) * 1000:.2f} ms")
+
+        # ==================== 5. Post-processing (Attention Score) ====================
+        t_start = time.time()
 
         ###### Attention Score ######
         relation, num_patches = None, None
@@ -603,5 +643,10 @@ class Mantis(PreTrainedModel):
             relation = relation.mean(dim=0).cpu()
             num_patches = v_token_end - v_token_start - 1
         ###### Attention Score ######
+        
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        print(f"[Time] Total Inference Time: {(time.time() - t_total_start) * 1000:.2f} ms")
+        print("-" * 40)
     
         return actions, relation, num_patches
