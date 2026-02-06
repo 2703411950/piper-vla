@@ -200,20 +200,17 @@ def main():
     }
     with open(meta_dir / "info.json", 'w') as f: json.dump(info, f, indent=4)
     
-    # ✅✅✅ 核心修改：tasks.parquet
-    # 同时写入 'task' 和 'language_instruction' 字段，防止命名冲突
-    tasks_df = pd.DataFrame([{
-        "task_index": 0, 
-        "task": DATASET_NAME_STR,              # 例如 "new"
-        "language_instruction": DATASET_NAME_STR # 例如 "new"
-    }])
+    # ✅✅✅ 核心修改点：按照“好数据集”的索引结构生成 tasks.parquet
+    # 将 DATASET_NAME_STR 设为索引，task_index 设为列，并去掉索引名称
+    tasks_df = pd.DataFrame({"task_index": [0]}, index=[DATASET_NAME_STR])
+    tasks_df.index.name = None
     tasks_df.to_parquet(meta_dir / "tasks.parquet")
     
     ep_meta_dir = meta_dir / "episodes" / "chunk-000"
     ep_meta_dir.mkdir(parents=True)
     pd.DataFrame(episodes_meta).to_parquet(ep_meta_dir / "file-000.parquet")
     
-    print(f"🎉 构建完成！任务名称已设为: '{DATASET_NAME_STR}'")
+    print(f"🎉 构建完成！已使用 Index 模式生成元数据，任务名称: '{DATASET_NAME_STR}'")
 
 if __name__ == "__main__":
     main()
