@@ -15,7 +15,6 @@ import rospy
 from sensor_msgs.msg import Image, JointState
 from cv_bridge import CvBridge
 
-# 写图片：优先 cv2，没装则 PIL
 try:
     import cv2  # type: ignore
     _HAS_CV2 = True
@@ -28,17 +27,14 @@ try:
 except Exception:
     _HAS_PIL = False
 
+import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 
 JOINT_ORDER = ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "gripper"]
 
-
-# ----------------------------
-# time utils
-# ----------------------------
-# ros里header.stamp 分为二部分 stamp.secs整数秒 stamp.nsecs纳秒
+# ============ time utils ============
 def ros_time_to_float(stamp) -> float:
     return float(stamp.secs) + float(stamp.nsecs) * 1e-9
 
@@ -49,10 +45,7 @@ def get_msg_time(msg) -> float:
             return ros_time_to_float(t)
     return time.time()
 
-
-# ----------------------------
-# JointState -> vec7 (固定顺序)
-# ----------------------------
+# ============ JointState -> vec7 ============
 def jointstate_to_vec7(msg: JointState, order=JOINT_ORDER) -> np.ndarray:
     name_to_idx = {n: i for i, n in enumerate(msg.name)}
     out = np.zeros((len(order),), dtype=np.float32)
@@ -62,10 +55,7 @@ def jointstate_to_vec7(msg: JointState, order=JOINT_ORDER) -> np.ndarray:
             out[j] = float(msg.position[idx])
     return out
 
-
-# ----------------------------
-# RingBuffer
-# ----------------------------
+# ============ RingBuffer ============
 class MultiStreamRingBuffer:
     def __init__(self, maxlen: int = 4096):
         self.maxlen = int(maxlen)
@@ -103,10 +93,7 @@ class MultiStreamRingBuffer:
         with self._lock:
             return {k: len(v) for k, v in self._bufs.items()}
 
-
-# ----------------------------
-# StreamWorker
-# ----------------------------
+# ============ StreamWorker ============
 @dataclass
 class StreamConfig:
     key: str
@@ -114,7 +101,7 @@ class StreamConfig:
     msg_type: Any
     queue_size: int = 200
     sub_queue_size: int = 10
-    kind: str = "rgb"   # "rgb" / "dep" / "joint"
+    kind: str = "rgb"  # "rgb" / "dep" / "joint"
 
 class StreamWorker:
     def __init__(self, cfg: StreamConfig, rb: MultiStreamRingBuffer, bridge: CvBridge):
@@ -179,10 +166,7 @@ class StreamWorker:
     def stats(self) -> Dict[str, int]:
         return {"push": self._push, "drop": self._drop, "qsize": self.q.qsize()}
 
-
-# ----------------------------
-# image save
-# ----------------------------
+# ============ image save ============
 def _ensure_dir(p: str):
     os.makedirs(p, exist_ok=True)
 
@@ -205,10 +189,7 @@ def save_depth_png16(path: str, dep: np.ndarray):
         raise RuntimeError("Need cv2 or PIL to save depth.")
     PILImage.fromarray(dep16, mode="I;16").save(path, format="PNG")
 
-
-# ----------------------------
-# Master selector (fallback)
-# ----------------------------
+# ============ Master selector ============
 class MasterSelector:
     """
     优先级：top -> left -> right
@@ -224,7 +205,6 @@ class MasterSelector:
         self._last_master_t = None  # type: Optional[float]
 
     def pick_initial(self) -> str:
-        # 等任意候选有一帧
         while not rospy.is_shutdown():
             for k in self.candidates:
                 v = self.rb.latest(k)
@@ -241,9 +221,6 @@ class MasterSelector:
             return self._master
 
     def maybe_switch(self) -> str:
-        """
-        在 step loop 里调用：如果 master 没更新，尝试切换
-        """
         with self._lock:
             cur = self._master
             last_t = self._last_master_t
@@ -251,17 +228,14 @@ class MasterSelector:
         cur_latest = self.rb.latest(cur)
         if cur_latest is not None:
             cur_t = cur_latest[0]
-            # 更新记录
             if (last_t is None) or (cur_t > last_t):
                 with self._lock:
                     self._last_master_t = cur_t
                 return cur
 
-            # 没更新：看是否 stall
             if last_t is not None and (time.time() - last_t) < self.stall_sec:
                 return cur
 
-        # stall 或 cur 无数据：找下一个有数据的
         for k in self.candidates:
             v = self.rb.latest(k)
             if v is not None:
@@ -273,10 +247,7 @@ class MasterSelector:
 
         return cur
 
-
-# ----------------------------
-# StepBuilder (master fallback)
-# ----------------------------
+# ============ StepBuilder ============
 class StepBuilder:
     def __init__(
         self,
@@ -312,7 +283,6 @@ class StepBuilder:
         self._master_used = master
         rospy.loginfo(f"[StepBuilder] initial master = {master}")
 
-        # 用 master 最新时间当起点
         t0, _ = self.rb.latest(master)
         t_step = t0
 
@@ -352,214 +322,357 @@ class StepBuilder:
     def stats(self) -> Dict[str, Any]:
         return {"emit": self._emit, "skip": self._skip, "step_idx": self._step_idx, "master": self._master_used}
 
+# ============ RunningStats（在线统计，避免爆内存） ============
+class RunningStats:
+    def __init__(self, dim: int):
+        self.dim = int(dim)
+        self.n = 0
+        self.mean = np.zeros((dim,), dtype=np.float64)
+        self.m2 = np.zeros((dim,), dtype=np.float64)
+        self.minv = np.full((dim,), np.inf, dtype=np.float64)
+        self.maxv = np.full((dim,), -np.inf, dtype=np.float64)
 
-# ----------------------------
-# Parquet Writer (LeRobot practical)
-# ----------------------------
-class LeRobotParquetWriterA:
+    def update(self, x: np.ndarray):
+        x = x.astype(np.float64, copy=False)
+        if x.shape[0] != self.dim:
+            raise ValueError(f"stats dim mismatch: got {x.shape}, expect ({self.dim},)")
+        self.n += 1
+        delta = x - self.mean
+        self.mean += delta / self.n
+        delta2 = x - self.mean
+        self.m2 += delta * delta2
+        self.minv = np.minimum(self.minv, x)
+        self.maxv = np.maximum(self.maxv, x)
+
+    def finalize(self) -> Dict[str, List[float]]:
+        if self.n <= 1:
+            var = np.zeros((self.dim,), dtype=np.float64)
+        else:
+            var = self.m2 / (self.n)  # population var
+        std = np.sqrt(np.maximum(var, 0.0))
+        return {
+            "mean": self.mean.astype(np.float32).tolist(),
+            "std": std.astype(np.float32).tolist(),
+            "min": self.minv.astype(np.float32).tolist(),
+            "max": self.maxv.astype(np.float32).tolist(),
+        }
+
+# ============ LeRobot v3 Writer ============
+class LeRobotParquetWriterV3:
     """
     out_root/
       meta/info.json
-      data/episode_0001.parquet
-      images/episode_0001/cam_top_rgb/000000.jpg ...
+      meta/tasks.parquet
+      meta/stats.json
+      meta/episodes/chunk-000/file-000.parquet
+      data/chunk-000/file-000.parquet
+      images/chunk-000/<video_key>/episode_000001/00000.jpg|png ...
     """
     def __init__(
         self,
         out_root: str,
+        dataset_name: str,
         episode: str,
         step_queue: "queue.Queue[Dict[str, Any]]",
+        step_hz: float,
         jpg_quality: int = 90,
         batch_rows: int = 64,
         flush_every_sec: float = 2.0,
     ):
         self.out_root = os.path.expanduser(out_root)
-        self.episode = episode
+        self.dataset_name = str(dataset_name)
+        self.episode = str(episode)
         self.step_queue = step_queue
+        self.step_hz = float(step_hz)
         self.jpg_quality = int(jpg_quality)
         self.batch_rows = int(batch_rows)
         self.flush_every_sec = float(flush_every_sec)
 
+        # episode_0001 -> 1
+        try:
+            self.episode_index = int(self.episode.split("_")[-1])
+        except Exception:
+            self.episode_index = 1
+
         self._stop = threading.Event()
-        self._th = threading.Thread(target=self._run, name="ParquetWriter", daemon=True)
+        self._th = threading.Thread(target=self._run, name="ParquetWriterV3", daemon=True)
 
         self._n = 0
-        self._pq_writer = None  # type: Optional[pq.ParquetWriter]
+        self._pq_writer: Optional[pq.ParquetWriter] = None
         self._last_flush = time.time()
+
+        # online stats
+        self._stats_state = RunningStats(dim=14)
+        self._stats_action = RunningStats(dim=14)
+
+        # 结束帧 done=True：用“延迟一行写入”
+        self._pending_row: Optional[Dict[str, Any]] = None
+        self._pending_ts: Optional[float] = None
 
         self._th.start()
 
-    def _ensure_layout(self):
-        _ensure_dir(os.path.join(self.out_root, "meta"))
-        _ensure_dir(os.path.join(self.out_root, "data"))
-        _ensure_dir(os.path.join(self.out_root, "images", self.episode))
+    @staticmethod
+    def _img_struct_type():
+        return pa.struct([("path", pa.string()), ("bytes", pa.binary())])
 
-        # meta/info.json（最小）
+    def _ensure_layout_and_meta(self):
+        _ensure_dir(os.path.join(self.out_root, "meta"))
+        _ensure_dir(os.path.join(self.out_root, "meta", "episodes", "chunk-000"))
+        _ensure_dir(os.path.join(self.out_root, "data", "chunk-000"))
+        _ensure_dir(os.path.join(self.out_root, "images", "chunk-000"))
+
+        # meta/info.json（尽量贴近你前面那套）
         info_path = os.path.join(self.out_root, "meta", "info.json")
         if not os.path.exists(info_path):
             info = {
-                "format": "lerobot_parquet_images_v1",
-                "state_dim": 14,
-                "joint_order": JOINT_ORDER,
-                "cameras": ["cam_top", "cam_left", "cam_right"],
-                "has_depth": True,
+                "codebase_version": "v3.0",
+                "robot_type": "piper_vla",
+                "total_tasks": 1,
+                "fps": float(self.step_hz),
+                "video": False,   # 我们落盘的是逐帧 jpg/png
+                "depth": True,
+                "data_path": "data/chunk-000/file-000.parquet",
+                # 这里的 video_key 就是列名，例如 observation.images.top
+                "image_path": "images/chunk-{chunk_index:03d}/{video_key}/episode_{episode_index:06d}/{index:05d}.{ext}",
+                "features": {
+                    "action": {"dtype": "float32", "shape": [14], "names": None},
+                    "observation.state": {"dtype": "float32", "shape": [14], "names": None},
+                    "next.done": {"dtype": "bool", "shape": [1], "names": None},
+                    "timestamp": {"dtype": "float32", "shape": [1], "names": None},
+                    "index": {"dtype": "int64", "shape": [1], "names": None},
+                    "episode_index": {"dtype": "int64", "shape": [1], "names": None},
+                    "task_index": {"dtype": "int64", "shape": [1], "names": None},
+                    "chunk_index": {"dtype": "int64", "shape": [1], "names": None},
+                    "observation.images.top": {"dtype": "image", "shape": [3, 480, 640], "names": ["channel", "height", "width"]},
+                    "observation.images.left": {"dtype": "image", "shape": [3, 480, 640], "names": ["channel", "height", "width"]},
+                    "observation.images.right": {"dtype": "image", "shape": [3, 480, 640], "names": ["channel", "height", "width"]},
+                    "observation.images.top_depth": {"dtype": "image", "shape": [1, 480, 640], "names": ["channel", "height", "width"]},
+                    "observation.images.left_depth": {"dtype": "image", "shape": [1, 480, 640], "names": ["channel", "height", "width"]},
+                    "observation.images.right_depth": {"dtype": "image", "shape": [1, 480, 640], "names": ["channel", "height", "width"]},
+                },
             }
             with open(info_path, "w", encoding="utf-8") as f:
                 json.dump(info, f, ensure_ascii=False, indent=2)
 
-        # parquet schema
+        # tasks.parquet（Index 模式：index=dataset_name）
+        tasks_path = os.path.join(self.out_root, "meta", "tasks.parquet")
+        if not os.path.exists(tasks_path):
+            tasks_df = pd.DataFrame({"task_index": [0]}, index=[self.dataset_name])
+            tasks_df.index.name = None
+            tasks_df.to_parquet(tasks_path)
+
+        # parquet schema（v3）
+        img_t = self._img_struct_type()
         self._schema = pa.schema([
-            ("episode", pa.string()),
-            ("step", pa.int32()),
-            ("timestamp", pa.float64()),
-            ("master", pa.string()),
+            ("timestamp", pa.float32()),
+            ("index", pa.int64()),
+            ("episode_index", pa.int64()),
+            ("task_index", pa.int64()),
+            ("chunk_index", pa.int64()),
+            ("next.done", pa.bool_()),
+            ("action", pa.list_(pa.float32())),
             ("observation.state", pa.list_(pa.float32())),
-            ("observation.images.cam_top_rgb", pa.string()),
-            ("observation.images.cam_left_rgb", pa.string()),
-            ("observation.images.cam_right_rgb", pa.string()),
-            ("observation.images.cam_top_depth", pa.string()),
-            ("observation.images.cam_left_depth", pa.string()),
-            ("observation.images.cam_right_depth", pa.string()),
+
+            ("observation.images.top", img_t),
+            ("observation.images.left", img_t),
+            ("observation.images.right", img_t),
+            ("observation.images.top_depth", img_t),
+            ("observation.images.left_depth", img_t),
+            ("observation.images.right_depth", img_t),
         ])
 
-        out_parquet = os.path.join(self.out_root, "data", f"{self.episode}.parquet")
+        out_parquet = os.path.join(self.out_root, "data", "chunk-000", "file-000.parquet")
         self._pq_writer = pq.ParquetWriter(out_parquet, self._schema, compression="zstd")
+        rospy.loginfo(f"[WriterV3] parquet: {out_parquet}")
 
-        rospy.loginfo(f"[Writer] parquet: {out_parquet}")
-        rospy.loginfo(f"[Writer] images root: {os.path.join(self.out_root, 'images', self.episode)}")
+    def _img_rel(self, video_key: str, frame_index: int, ext: str) -> str:
+        # images/chunk-000/<video_key>/episode_000001/00000.jpg|png
+        rel = os.path.join(
+            "images",
+            "chunk-000",
+            video_key,
+            f"episode_{self.episode_index:06d}",
+            f"{frame_index:05d}.{ext}",
+        ).replace("\\", "/")
+        return rel
 
-    def _img_path_rel(self, cam_dir: str, fname: str) -> str:
-        # parquet 里存相对 out_root 的路径，便于搬运
-        return os.path.join("images", self.episode, cam_dir, fname).replace("\\", "/")
+    def _save_one_image(self, arr: Any, video_key: str, frame_index: int, is_depth: bool) -> Dict[str, Any]:
+        if arr is None:
+            return {"path": "", "bytes": None}
+        if is_depth:
+            ext = "png"
+            rel = self._img_rel(video_key, frame_index, ext)
+            abs_path = os.path.join(self.out_root, rel)
+            save_depth_png16(abs_path, arr)
+        else:
+            ext = "jpg"
+            rel = self._img_rel(video_key, frame_index, ext)
+            abs_path = os.path.join(self.out_root, rel)
+            save_rgb_jpg(abs_path, arr, jpg_quality=self.jpg_quality)
+        return {"path": rel, "bytes": None}
 
-    def _save_step_images(self, step_idx: int, step: Dict[str, Any]) -> Dict[str, str]:
-        # 保存图像并返回路径字符串（缺帧则 ""）
-        def save_rgb(key: str, cam_dir: str) -> str:
-            img = step.get(key)
-            if img is None:
-                return ""
-            fname = f"{step_idx:06d}.jpg"
-            abs_path = os.path.join(self.out_root, "images", self.episode, cam_dir, fname)
-            save_rgb_jpg(abs_path, img, jpg_quality=self.jpg_quality)
-            return self._img_path_rel(cam_dir, fname)
+    def _make_row_from_step(self, step: Dict[str, Any]) -> Dict[str, Any]:
+        frame_index = int(step["step_idx"])
+        ts = float(step["timestamp"])
 
-        def save_dep(key: str, cam_dir: str) -> str:
-            dep = step.get(key)
-            if dep is None:
-                return ""
-            fname = f"{step_idx:06d}.png"
-            abs_path = os.path.join(self.out_root, "images", self.episode, cam_dir, fname)
-            save_depth_png16(abs_path, dep)
-            return self._img_path_rel(cam_dir, fname)
+        # state 14维（left7 + right7）
+        left_q = step.get("left_joint")
+        right_q = step.get("right_joint")
+        if left_q is None:
+            left_q = np.full((7,), np.nan, np.float32)
+        if right_q is None:
+            right_q = np.full((7,), np.nan, np.float32)
+        state14 = np.concatenate([left_q, right_q], axis=0).astype(np.float32)
 
-        paths = {}
-        paths["cam_top_rgb"]   = save_rgb("cam_top_rgb",   "cam_top_rgb")
-        paths["cam_left_rgb"]  = save_rgb("cam_left_rgb",  "cam_left_rgb")
-        paths["cam_right_rgb"] = save_rgb("cam_right_rgb", "cam_right_rgb")
+        # action：先用 state 占位（结构兼容）
+        action14 = state14.copy()
 
-        paths["cam_top_depth"]   = save_dep("cam_top_dep",   "cam_top_depth")
-        paths["cam_left_depth"]  = save_dep("cam_left_dep",  "cam_left_depth")
-        paths["cam_right_depth"] = save_dep("cam_right_dep", "cam_right_depth")
-        return paths
+        # stats
+        self._stats_state.update(state14)
+        self._stats_action.update(action14)
+
+        row = {
+            "timestamp": np.float32(ts),
+            "index": np.int64(frame_index),
+            "episode_index": np.int64(self.episode_index),
+            "task_index": np.int64(0),
+            "chunk_index": np.int64(0),
+            "next.done": False,  # 先占位，真正最后一行在 close 时置 True
+            "action": action14.tolist(),
+            "observation.state": state14.tolist(),
+
+            # RGB
+            "observation.images.top": self._save_one_image(step.get("cam_top_rgb"), "observation.images.top", frame_index, is_depth=False),
+            "observation.images.left": self._save_one_image(step.get("cam_left_rgb"), "observation.images.left", frame_index, is_depth=False),
+            "observation.images.right": self._save_one_image(step.get("cam_right_rgb"), "observation.images.right", frame_index, is_depth=False),
+
+            # Depth
+            "observation.images.top_depth": self._save_one_image(step.get("cam_top_dep"), "observation.images.top_depth", frame_index, is_depth=True),
+            "observation.images.left_depth": self._save_one_image(step.get("cam_left_dep"), "observation.images.left_depth", frame_index, is_depth=True),
+            "observation.images.right_depth": self._save_one_image(step.get("cam_right_dep"), "observation.images.right_depth", frame_index, is_depth=True),
+        }
+        return row
+
+    def _write_rows(self, rows: List[Dict[str, Any]]):
+        if not rows:
+            return
+        cols = {k: [] for k in self._schema.names}
+        for r in rows:
+            for k in cols:
+                cols[k].append(r[k])
+        table = pa.Table.from_pydict(cols, schema=self._schema)
+        assert self._pq_writer is not None
+        self._pq_writer.write_table(table)
+        self._n += len(rows)
+        self._last_flush = time.time()
+
+    def _flush_and_reopen(self):
+        # 简单粗暴：关掉再打开，保证落盘
+        if self._pq_writer is not None:
+            self._pq_writer.close()
+        self._ensure_layout_and_meta()
+
+    def _write_meta_v3(self):
+        meta_dir = os.path.join(self.out_root, "meta")
+        ep_meta_dir = os.path.join(meta_dir, "episodes", "chunk-000")
+        _ensure_dir(ep_meta_dir)
+
+        # stats.json
+        stats = {
+            "action": self._stats_action.finalize(),
+            "observation.state": self._stats_state.finalize(),
+        }
+        with open(os.path.join(meta_dir, "stats.json"), "w", encoding="utf-8") as f:
+            json.dump(stats, f, ensure_ascii=False, indent=2)
+
+        # episodes parquet（与你前面脚本风格对齐）
+        episodes_meta = [{
+            "episode_index": int(self.episode_index),
+            "index": 0,
+            "dataset_from_index": 0,
+            "dataset_to_index": int(self._n),
+            "tasks": [0],
+            "length": int(self._n),
+
+            "images/observation.images.top/chunk_index": 0,
+            "images/observation.images.left/chunk_index": 0,
+            "images/observation.images.right/chunk_index": 0,
+            "images/observation.images.top_depth/chunk_index": 0,
+            "images/observation.images.left_depth/chunk_index": 0,
+            "images/observation.images.right_depth/chunk_index": 0,
+        }]
+        pd.DataFrame(episodes_meta).to_parquet(os.path.join(ep_meta_dir, "file-000.parquet"))
 
     def _run(self):
-        self._ensure_layout()
+        self._ensure_layout_and_meta()
 
-        batch = {
-            "episode": [],
-            "step": [],
-            "timestamp": [],
-            "master": [],
-            "observation.state": [],
-            "observation.images.cam_top_rgb": [],
-            "observation.images.cam_left_rgb": [],
-            "observation.images.cam_right_rgb": [],
-            "observation.images.cam_top_depth": [],
-            "observation.images.cam_left_depth": [],
-            "observation.images.cam_right_depth": [],
-        }
+        buffered_rows: List[Dict[str, Any]] = []
 
         while (not self._stop.is_set()) and (not rospy.is_shutdown()):
             try:
                 step = self.step_queue.get(timeout=0.5)
             except queue.Empty:
-                # 定时 flush
                 if self._pq_writer and (time.time() - self._last_flush) > self.flush_every_sec:
-                    self._pq_writer.close()
-                    self._ensure_layout()  # 重新打开（简单粗暴保证落盘）
-                    self._last_flush = time.time()
+                    # 定时 flush
+                    if buffered_rows:
+                        self._write_rows(buffered_rows)
+                        buffered_rows.clear()
+                    self._flush_and_reopen()
                 continue
 
-            step_idx = int(step["step_idx"])
-            ts = float(step["timestamp"])
-            master = str(step.get("master", ""))
+            # 生成 row
+            row = self._make_row_from_step(step)
 
-            # state 14维：left7 + right7，缺则 NaN
-            left_q = step.get("left_joint")
-            right_q = step.get("right_joint")
-            if left_q is None:
-                left_q = np.full((7,), np.nan, np.float32)
-            if right_q is None:
-                right_q = np.full((7,), np.nan, np.float32)
-            state14 = np.concatenate([left_q, right_q], axis=0).astype(np.float32)
+            # 延迟一行写入：把上一行写入（done=False），把当前行当 pending
+            if self._pending_row is not None:
+                buffered_rows.append(self._pending_row)
 
-            paths = self._save_step_images(step_idx, step)
+            self._pending_row = row
 
-            batch["episode"].append(self.episode)
-            batch["step"].append(step_idx)
-            batch["timestamp"].append(ts)
-            batch["master"].append(master)
-            batch["observation.state"].append(state14.tolist())
+            # 批量写
+            if len(buffered_rows) >= self.batch_rows:
+                self._write_rows(buffered_rows)
+                buffered_rows.clear()
 
-            batch["observation.images.cam_top_rgb"].append(paths["cam_top_rgb"])
-            batch["observation.images.cam_left_rgb"].append(paths["cam_left_rgb"])
-            batch["observation.images.cam_right_rgb"].append(paths["cam_right_rgb"])
-            batch["observation.images.cam_top_depth"].append(paths["cam_top_depth"])
-            batch["observation.images.cam_left_depth"].append(paths["cam_left_depth"])
-            batch["observation.images.cam_right_depth"].append(paths["cam_right_depth"])
+        # 退出：把 pending 最后一行 done=True 写入
+        if self._pending_row is not None:
+            self._pending_row["next.done"] = True
+            buffered_rows.append(self._pending_row)
+            self._pending_row = None
 
-            self._n += 1
+        if buffered_rows:
+            self._write_rows(buffered_rows)
+            buffered_rows.clear()
 
-            if len(batch["step"]) >= self.batch_rows:
-                table = pa.Table.from_pydict(batch, schema=self._schema)
-                self._pq_writer.write_table(table)
-                # reset batch
-                for k in batch:
-                    batch[k].clear()
-                self._last_flush = time.time()
-
-        # drain & close
-        if self._pq_writer:
-            if len(batch["step"]) > 0:
-                table = pa.Table.from_pydict(batch, schema=self._schema)
-                self._pq_writer.write_table(table)
+        if self._pq_writer is not None:
             self._pq_writer.close()
+            self._pq_writer = None
+
+        # 写 meta（stats / episodes）
+        self._write_meta_v3()
 
     def close(self):
         self._stop.set()
+        # 等 writer thread 完整收尾（保证最后一行 done=True + meta 写完）
+        self._th.join(timeout=5.0)
 
     def stats(self) -> Dict[str, int]:
         return {"rows_written": self._n}
 
-
-# ----------------------------
-# main
-# ----------------------------
+# ============ main ============
 def main():
-    rospy.init_node("fast_umi_lerobot_parquet_A", anonymous=False)
+    rospy.init_node("fast_umi_lerobot_parquet_v3", anonymous=False)
 
     out_root = str(rospy.get_param("~out_root", "./lerobot_out"))
     episode = str(rospy.get_param("~episode", "episode_0001"))
+    dataset_name = str(rospy.get_param("~dataset_name", os.path.basename(os.path.abspath(out_root))))
 
     buffer_size = int(rospy.get_param("~buffer_size", 4096))
     step_hz = float(rospy.get_param("~step_hz", 10.0))
     max_dt = float(rospy.get_param("~max_dt", 0.050))
-
-    # 关键：如果你想“不齐也写”，设 false
     require_all = bool(rospy.get_param("~require_all", True))
 
-    # master fallback：top->left->right
     stall_sec = float(rospy.get_param("~stall_sec", 0.5))
-
     jpg_quality = int(rospy.get_param("~jpg_quality", 90))
 
     bridge = CvBridge()
@@ -596,10 +709,12 @@ def main():
         require_all=require_all,
     )
 
-    writer = LeRobotParquetWriterA(
+    writer = LeRobotParquetWriterV3(
         out_root=out_root,
+        dataset_name=dataset_name,
         episode=episode,
         step_queue=step_queue,
+        step_hz=step_hz,
         jpg_quality=jpg_quality,
         batch_rows=64,
         flush_every_sec=2.0,
@@ -626,25 +741,25 @@ def main():
             w.close()
         step_builder.close()
         writer.close()
-        time.sleep(0.5)
+        time.sleep(0.2)
 
     rospy.on_shutdown(on_shutdown)
 
     rospy.loginfo(
-        f"Started. out_root={out_root} episode={episode} step_hz={step_hz} max_dt={max_dt} require_all={require_all} stall_sec={stall_sec}"
+        f"Started(v3). out_root={out_root} dataset_name={dataset_name} episode={episode} "
+        f"step_hz={step_hz} max_dt={max_dt} require_all={require_all} stall_sec={stall_sec}"
     )
     rospy.spin()
-
 
 if __name__ == "__main__":
     main()
 
-
-# python3 fast_umi_lerobot_parquet_A.py \
+# 运行示例：
+# python3 fast_umi_lerobot_parquet_v3.py \
 #   _out_root:=~/catkin_ws/recordings/lerobot_out \
+#   _dataset_name:=new \
 #   _episode:=episode_0001 \
 #   _step_hz:=10 \
 #   _max_dt:=0.05 \
 #   _require_all:=false \
 #   _stall_sec:=0.5
-
