@@ -26,7 +26,7 @@ class MockVLAModel:
 
 def main():
     engine = MantisEngine(
-        model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_unscrew_the_bottle_cap_agibot_image_action/mantis_unscrew_the_bottle_cap_image_action_agibot/checkpoint-10000",  # 替换为实际路径
+        model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_unscrew_the_bottle_cap_agibot_image_action/mantis_unscrew_the_bottle_cap_image_action_agibot/checkpoint-54750",  # 替换为实际路径
         norm_file_path="inference/mantis_models/norm_stats.json"  # 替换为实际路径
     )
     engine.load_model()

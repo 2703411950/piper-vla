@@ -5,6 +5,7 @@ import logging
 import time
 # 【修改】引入新的序列化工具
 from .protocol import unpackb, packb
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,21 @@ class HTTPServer:
 
     async def health_check(self):
         return {"status": "ok", "msg": "VLA Server is running"}
+    
+    # ================= 【核心修复：新增独立线程包装函数】 =================
+    def _run_inference_in_thread(self, input_data):
+        """
+        这个函数会在独立的后台线程中运行。
+        这里没有任何运行中的事件循环，SGLang 可以安全地启动它的 uvloop。
+        """
+        # 为新线程初始化一个纯净的事件循环（防止 SGLang 找不到 loop 而报错）
+        try:
+            asyncio.get_event_loop()
+        except RuntimeError:
+            asyncio.set_event_loop(asyncio.new_event_loop())
+            
+        return self.engine.predict(input_data)
+    # =====================================================================
 
     async def predict_endpoint(self, request: Request):
         try:
@@ -34,12 +50,12 @@ class HTTPServer:
             if isinstance(input_data, dict):
                 logger.info(f"Received keys: {list(input_data.keys())}")
                 
-            
-
             # 3. 推理
             start_time = time.time()
             if self.engine:
-                result = self.engine.predict(input_data)
+                # 2. 【核心修复】：将阻塞且含内部 loop 的推理代码，丢给后台线程执行！
+                # 这样主线程的 FastAPI loop 就不会和 SGLang 的 loop 冲突了
+                result = await asyncio.to_thread(self._run_inference_in_thread, input_data)
             else:
                 result = {"status": "error", "msg": "Engine not loaded"}
             
