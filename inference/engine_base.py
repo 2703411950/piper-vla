@@ -32,7 +32,7 @@ class EngineBase(ABC):
             self.is_ready = True
             logger.info("Engine warmup completed.")
         except Exception as e:
-            logger.error(f"Warmup failed: {e}")
+            logger.error(f"Warmup failed: {e}", exc_info=True)
 
     @abstractmethod
     def predict(self, input_data: dict) -> dict:
