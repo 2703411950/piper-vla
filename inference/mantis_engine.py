@@ -232,15 +232,23 @@ class MantisEngine(EngineBase):
         标准推理接口
         """
         # 1. 预处理
-        # processed_input = self._preprocess(input_data)
-        processed_input = self._preprocess_for_sglang(input_data)
+        processed_input = self._preprocess(input_data)
+        # processed_input = self._preprocess_for_sglang(input_data)
         
         # 2. 模型推理 (对应源码 inference 中的 model.sample_actions)
         # 获取内部模型 (处理 DDP module 包装情况)
         model_instance = self.model.module if hasattr(self.model, "module") else self.model
         
+        # with torch.autocast(device_type=self.device, dtype=torch.bfloat16):
+        #     output_action, relation, num_patches = model_instance.sample_actions_sgl(
+        #         caption=processed_input['instruction'],
+        #         input_images=processed_input['image_list'],
+        #         num_images_per_prompt=1,
+        #         gap=25, # 源码默认值
+        #         eval_mode=None # 默认为 None
+        #     )
         with torch.autocast(device_type=self.device, dtype=torch.bfloat16):
-            output_action, relation, num_patches = model_instance.sample_actions_sgl(
+            output_action, relation, num_patches = model_instance.sample_actions(
                 caption=processed_input['instruction'],
                 input_images=processed_input['image_list'],
                 num_images_per_prompt=1,
@@ -274,7 +282,7 @@ class MantisEngine(EngineBase):
 if __name__ == "__main__":
     # 简单测试 MantisEngine
     engine = MantisEngine(
-        model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_unscrew_the_bottle_cap_agibot_image_action/mantis_unscrew_the_bottle_cap_image_action_agibot/checkpoint-10000",  # 替换为实际路径
+        model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_unscrew_the_bottle_cap_agibot_image_action/mantis_unscrew_the_bottle_cap_image_action_agibot/checkpoint-54750",  # 替换为实际路径
         norm_file_path="inference/mantis_models/norm_stats.json"  # 替换为实际路径
     )
     engine.load_model()
@@ -289,3 +297,48 @@ if __name__ == "__main__":
 
     output = engine.predict(test_input)
     logger.info("Predicted action:", output["action"])
+    
+    # ================= 新增：频率测试逻辑 =================
+    num_test = 100
+    print(f"\n🚀 开始进行 {num_test} 次动作输出频率测试...")
+    
+    total_time = 0.0
+    total_actions = 0
+    
+    for i in range(num_test):
+        test_input = engine._get_dummy_input()
+        # 1. 确保 GPU 空闲后开始计时
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        t_start = time.time()
+        
+        # 2. 执行推理
+        output = engine.predict(test_input)
+        
+        # 3. 确保 GPU 运算完毕后结束计时
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        t_end = time.time()
+        
+        run_time = t_end - t_start
+        total_time += run_time
+        
+        # 获取单次生成的动作步数 (Chunk Size)
+        # final_action 的 shape 通常是 (T, D)，例如 (75, 14)，其中 75 就是生成的动作数
+        chunk_size = output["action"].shape[0] 
+        total_actions += chunk_size
+        
+        print(f"  - 第 {i+1} 次: 耗时 {run_time*1000:.2f} ms, 生成动作数 {chunk_size}")
+
+    # 4. 计算平均值
+    avg_time = total_time / num_test
+    inference_fps = num_test / total_time
+    action_fps = total_actions / total_time
+    
+    print("\n" + "="*45)
+    print("📊 动作输出频率测试报告")
+    print("="*45)
+    print(f"平均单次推理耗时 : {avg_time*1000:.2f} ms")
+    print(f"平均推理频率 (FPS) : {inference_fps:.2f} Hz")
+    print(f"平均动作输出频率   : {action_fps:.2f} Hz  <--- (真实动作频率)")
+    print("="*45)
