@@ -68,13 +68,13 @@ class Mantis(PreTrainedModel):
         self.config = config
         self.model = MLLMInContext(MLLMInContextConfig(**config.to_dict()))
         
-        if hasattr(self.model, "mllm_backbone"):
-            print("[Init] Deleting original MLLM backbone weights to save VRAM for SGLang Engine...")
-            del self.model.mllm_backbone
-            self.model.mllm_backbone = None
-            # 强制垃圾回收和清空 CUDA 缓存
-            gc.collect()
-            torch.cuda.empty_cache()
+        # if hasattr(self.model, "mllm_backbone"):
+        #     print("[Init] Deleting original MLLM backbone weights to save VRAM for SGLang Engine...")
+        #     del self.model.mllm_backbone
+        #     self.model.mllm_backbone = None
+        #     # 强制垃圾回收和清空 CUDA 缓存
+        #     gc.collect()
+        #     torch.cuda.empty_cache()
         
         self.loss_type = config.loss_type
         self.vae = AutoencoderDC.from_pretrained(config.vae_id, subfolder="vae", use_safetensors=True)
@@ -123,9 +123,9 @@ class Mantis(PreTrainedModel):
         #         if module is not None:
         #             module.requires_grad_(True)
         
-        model_path = "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis/mllm_backbone"
-        self.chat_template = "qwen2-vl"
-        self.mllm_engine = Engine(model_path=model_path, chat_template=self.chat_template, log_level="warning", enable_return_hidden_states=True)
+        # model_path = "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis/mllm_backbone"
+        # self.chat_template = "qwen2-vl"
+        # self.mllm_engine = Engine(model_path=model_path, chat_template=self.chat_template, log_level="warning", enable_return_hidden_states=True)
     
     def get_input_embeddings(self):
         if self.model.mllm_backbone is None:
@@ -163,6 +163,9 @@ class Mantis(PreTrainedModel):
 
     def get_tokenize_fn(self):
         return self.model.get_tokenize_fn()
+
+    def get_tokenize_fn1(self):
+        return self.model.get_tokenize_fn1()
 
     def forward(
         self, target, pixel_values=None, input_ids=None, attention_mask=None, **kwargs
@@ -497,65 +500,6 @@ class Mantis(PreTrainedModel):
         gaps = kwargs.get("gap")
         eval_mode = kwargs.get("eval_mode")
         device = next(self.parameters()).device
-    
-        # # ==========================================
-        # # 新增：动态加载 Checkpoint 逻辑
-        # # ==========================================
-        # # 获取路径参数
-        # # mllm_backbone_path = kwargs.get("mllm_backbone_path")
-        # # policy_head_path = kwargs.get("policy_head_path")
-        # mllm_backbone_path = "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis/mllm_backbone"
-        # policy_head_path = "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis/policy_head.pt"
-
-        # # 使用标志位防止在循环调用时重复加载，提高效率
-        # # 如果你想每次都强制重新加载，可以在调用前手动设 self._split_weights_loaded = False
-        # if (mllm_backbone_path or policy_head_path) and not getattr(self, "_split_weights_loaded", False):
-        #     print(f"[sample_actions] Detected split weights paths. Loading...")
-            
-        #     if mllm_backbone_path:
-        #         print(f"Loading MLLM Backbone from: {mllm_backbone_path}")
-                
-        #         # 加载 HuggingFace 格式的 Backbone
-        #         # 显式指定 dtype 和 attention 实现
-        #         new_backbone = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        #             mllm_backbone_path, 
-        #             attn_implementation="sdpa",
-        #             torch_dtype=torch.bfloat16 # 推荐与训练时保持一致
-        #         )
-                
-        #         # 针对 Qwen2.5-VL 可能需要的特定配置调整
-        #         if hasattr(new_backbone.model.config, "use_sliding_window"):
-        #             new_backbone.model.config.use_sliding_window = False
-        #             new_backbone.model.config.sliding_window = None
-                
-        #         # 替换掉原本的模型组件并移动到正确的设备
-        #         self.model.mllm_backbone = new_backbone.to(device)
-        #         self.model.mllm_backbone.eval()
-
-        #     if policy_head_path:
-        #         print(f"Loading Policy Head from: {policy_head_path}")
-        #         # 加载 PyTorch state_dict
-        #         state_dict = torch.load(policy_head_path, map_location="cpu")
-                
-        #         # 加载权重到现有的 policy_head 结构中
-        #         missing, unexpected = self.model.policy_head.load_state_dict(state_dict, strict=False)
-                
-        #         if missing:
-        #             print(f"[Warning] Policy head missing keys: {missing[:5]} ...")
-        #         if unexpected:
-        #             print(f"[Warning] Policy head unexpected keys: {unexpected[:5]} ...")
-                
-        #         self.model.policy_head.to(device)
-        #         self.model.policy_head.eval()
-
-        #     # 标记已加载，避免下次调用时重复加载
-        #     self._split_weights_loaded = True
-            
-        #     # 重新获取 device，以防替换后的模型未正确放置
-        #     device = next(self.parameters()).device
-        # # ==========================================
-        # # 结束新增逻辑
-        # # ==========================================
 
         if not isinstance(caption, list):
             caption = [caption]
@@ -573,15 +517,12 @@ class Mantis(PreTrainedModel):
 
         bsz = len(caption)
 
-        tokenize_func = self.get_tokenize_fn()
+        tokenize_func = self.get_tokenize_fn1()
         tokenizer = self.get_tokenizer()
 
         input_ids, attention_mask, pixel_values, image_sizes, _ = tokenize_func(
             tokenizer, caption, gaps, input_images, training_mode="action"
         )
-        
-        print(input_ids)
-        
 
         # Repeat pixel_values and conditions for each image per prompt
         input_ids = input_ids.to(device=device).repeat_interleave(
@@ -621,8 +562,6 @@ class Mantis(PreTrainedModel):
         )
         # cognition_features = action_prompt_embeds[:, -1, :]
         cognition_features = action_prompt_embeds
-        
-        # print("cognition_features shape:", cognition_features.shape)
         using_cfg = cfg_scale > 1.0
 
         model_dtype = next(self.model.policy_head.net.parameters()).dtype
@@ -853,7 +792,7 @@ class Mantis(PreTrainedModel):
         # print(mllm_output.keys())
         # print(mllm_output['meta_info'].keys())
 
-        action_prompt_embeds = self.model.encode_condition_action(
+        action_prompt_embeds = self.model.encode_condition_action_sgl(
             input_ids=input_ids,
             mllm_output=mllm_output, 
         )

@@ -209,8 +209,246 @@ class MLLMInContext(PreTrainedModel):
     def get_tokenize_fn(self):
         return self.tokenize
 
+    def get_tokenize_fn1(self):
+        return self.tokenize1
+    
     def get_resize_fn(self):
         return self.resize_fn
+
+    @staticmethod
+    @torch.no_grad()
+    def tokenize1(
+        tokenizer, caption, gaps, image=None, text_response=None, add_generation_prompt=True, language_data=None, training_mode="image"
+    ):
+        if not isinstance(caption, List):
+            caption = [caption]
+        if not isinstance(gaps, List):
+            gaps = [gaps]
+
+        prefix = (
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        [{"type": "text", "text": tokenizer.system_prompt}]
+                    ),
+                },
+            ]
+            if tokenizer.system_prompt is not None
+            else []
+        )
+
+        gapsuffix = []
+        for gap in gaps:
+            gapsuffix.append(
+                "\n<begin_of_gap>"
+                + "".join([f"<gap{i}>" for i in range((gap - 1) * tokenizer.num_gapqueries, gap * tokenizer.num_gapqueries)])
+                + "<end_of_gap>"
+            )
+
+        if not add_generation_prompt or tokenizer.num_metaqueries <= 0:
+            suffix = ""
+        elif "action" in training_mode:
+            suffix = (
+                "\n<begin_of_img>"
+                + "".join([f"<img{i}>" for i in range(tokenizer.num_metaqueries)])
+                + "<end_of_img>"
+                + "<begin_of_act>"
+                + "".join([f"<act{i}>" for i in range(tokenizer.num_actqueries)])
+                + "<end_of_act><|im_end|>"
+            )
+        elif "image" in training_mode:
+            suffix = (
+                "\n<begin_of_img>"
+                + "".join([f"<img{i}>" for i in range(tokenizer.num_metaqueries)])
+                + "<end_of_img><|im_end|>"
+            )
+
+        caption = [
+            tokenizer.decode(
+                tokenizer(text=cap, return_tensors="pt", padding=False).input_ids[
+                    0, : tokenizer.max_input_text_tokens
+                ]
+            )
+            for cap in caption
+        ]
+        if image is not None:
+            if not isinstance(image, list):
+                image = [image]
+            for i, img in enumerate(image):
+                if img and not isinstance(img, list):
+                    image[i] = [img]
+            if tokenizer.resize_fn is not None:
+                image = [
+                    [tokenizer.resize_fn(sub_img) for sub_img in imgs] if imgs else None
+                    for imgs in image
+                ]
+
+            ###### For Aloha ######
+            # image = [
+            #     [torch.clamp(sub_img, min=0.0, max=1.0) for sub_img in imgs] if imgs else None
+            #     for imgs in image
+            # ]
+            ###### For Aloha ######
+
+            conversations = [
+                prefix
+                + [
+                    {
+                        "role": "user",
+                        "content": (
+                            [{"type": "image"} for _ in imgs]
+                            + [{"type": "text", "text": cap}]
+                            if imgs
+                            else [{"type": "text", "text": cap}]
+                        ),
+                    },
+                ]
+                for cap, imgs in zip(caption, image)
+            ]
+            kwargs = {"images": [imgs for imgs in image if imgs]}
+        else:
+            conversations = [
+                prefix
+                + [
+                    {
+                        "role": "user",
+                        "content": [{"type": "text", "text": cap}],
+                    },
+                ]
+                for cap in caption
+            ]
+            kwargs = dict()
+
+        prompts = [
+            tokenizer.apply_chat_template(conv, add_generation_prompt=True)
+            for conv in conversations
+        ]
+        if text_response is not None:
+            prompts = [p + t.strip() for p, t in zip(prompts, text_response)]
+
+        prompts = [p + g for p, g in zip(prompts, gapsuffix)]
+        prompts = [p + suffix for p in prompts]
+
+        text_inputs = tokenizer(
+            text=prompts,
+            return_tensors="pt",
+            padding=True,
+            do_rescale=False,
+            # do_rescale=True,
+            **kwargs,
+        )
+
+        if "pixel_values" in text_inputs:
+            text_inputs["pixel_values"] = text_inputs["pixel_values"].unsqueeze(0)
+
+
+        if language_data is not None:
+            conversations = []
+
+            for item in language_data:
+                images = item.get("images")                
+                messages = []
+                
+                for turn in item["messages"]:
+                    role = turn.get("role")
+                    text = turn.get("content")
+                    
+                    if role == "user":
+                        content = []
+                        
+                        if not text:
+                            content.append({"type": "text", "text": ""})
+                        else:
+                            for seg in re.split(r"(<image>)", text):
+                                if seg == "<image>" and images:
+                                    content.append({"type": "image", "image": images.pop(0)})
+                                elif seg.strip():
+                                    content.append({"type": "text", "text": seg.strip()})
+                        messages.append({"role": role, "content": content})
+                        
+                    else:
+                        if not text:
+                            messages.append({"role": role, "content": [{"type": "text", "text": ""}]})
+                        else:
+                            messages.append({"role": role, "content": [{"type": "text", "text": text}]})
+
+                conversations.append(messages)
+
+            prompts = [
+                tokenizer.apply_chat_template(conv, tokenize=False)
+                for conv in conversations
+            ]
+            
+            image_inputs = [
+                process_vision_info(conv)[0]
+                for conv in conversations
+            ]
+            image_inputs = [img for img in image_inputs if img] or None
+            
+            language_data_inputs = tokenizer(
+                text=prompts,
+                images=image_inputs,
+                return_tensors="pt",
+                padding=True,
+                truncation=True,
+                max_length=2048,
+            )
+
+            start_token = 77091
+            end_token = 151645
+            prefix_token = 151644
+            suffix_token = 198
+            IGNORE_INDEX = -100
+
+            input_ids = language_data_inputs["input_ids"]
+            labels = torch.full_like(input_ids, IGNORE_INDEX)
+
+            batch_size, seq_len = input_ids.shape
+            for batch_idx in range(batch_size):
+                input_ids_1d = input_ids[batch_idx]
+
+                start_positions = (input_ids_1d == start_token).nonzero(as_tuple=True)[0]
+
+                if len(start_positions) == 0:
+                    continue
+                
+                end_positions = (input_ids_1d == end_token).nonzero(as_tuple=True)[0]
+
+                for start_pos in start_positions:
+
+                    if start_pos < 1 or input_ids_1d[start_pos - 1] != prefix_token:
+                        continue
+                    if start_pos + 1 >= seq_len or input_ids_1d[start_pos + 1] != suffix_token:
+                        continue
+
+                    ans_start = start_pos + 2
+                    
+                    if ans_start >= seq_len:
+                        continue
+
+                    valid_ends = end_positions[end_positions >= ans_start]
+                    
+                    if len(valid_ends) > 0:
+                        ans_end = valid_ends[0].item()
+                        copy_end = min(ans_end + 2, seq_len)
+                        labels[batch_idx, ans_start:copy_end] = input_ids[batch_idx, ans_start:copy_end]
+
+            language_data_inputs["labels"] = labels
+            
+            # if "pixel_values" in language_data_inputs:
+            #     language_data_inputs["pixel_values"] = language_data_inputs["pixel_values"].unsqueeze(0)
+                
+            text_inputs["language_data"] = language_data_inputs
+            
+            del conversations
+            torch.cuda.empty_cache()
+            gc.collect()
+        
+        else:
+            text_inputs["language_data"] = None
+
+        return text_inputs.values()
 
     @staticmethod
     @torch.no_grad()
@@ -518,6 +756,27 @@ class MLLMInContext(PreTrainedModel):
         return self.connector(prompt_embeds), attention_mask
 
     def encode_condition_action(
+        self, input_ids, mllm_output, **kwargs
+    ):
+        prompt_embeds = mllm_output.hidden_states[-1]
+        
+        boa_pos = torch.where(input_ids == self.boa_token_id)[1]
+        eoa_pos = torch.where(input_ids == self.eoa_token_id)[1]
+
+        batch_size, seq_len = input_ids.shape
+        indices = torch.arange(seq_len, device=input_ids.device)[None, :].expand(
+            batch_size, -1
+        )
+        mask = (indices > boa_pos[:, None]) & (indices < eoa_pos[:, None])
+        mask = mask.to(prompt_embeds.device)
+
+        prompt_embeds = prompt_embeds[mask].view(
+            batch_size, -1, prompt_embeds.size(-1)
+        )
+
+        return prompt_embeds
+
+    def encode_condition_action_sgl(
         self, input_ids, mllm_output, **kwargs
     ):
         # prompt_embeds = mllm_output.hidden_states[-1]
