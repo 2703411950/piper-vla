@@ -1,0 +1,11 @@
+{
+    "configurations": [
+        {
+            "name": "PyDbg: Mantis Engine Module",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "inference.mantis_engine",
+            "python": "${workspaceFolder}/.venv/bin/python"
+        }
+    ]
+}

@@ -14,6 +14,7 @@ from torchvision.transforms import functional
 # 假设你的源码在 models.mantis_src 包下
 from .mantis_models.mantis import Mantis
 from .engine_base import EngineBase
+from .sgl_mixin import MantisEngineSglMixin
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def _make_transform(size):
     return v2.Compose([lambda img: resize_with_pad(img, size)])
 
 
-class MantisEngine(EngineBase):
+class MantisEngine(EngineBase, MantisEngineSglMixin):
     def __init__(
         self, 
         model_path: str, 
@@ -44,7 +45,8 @@ class MantisEngine(EngineBase):
         checkpoint_sub_path: str = "model.pt", # 源码中是直接加载 model.pt
         device: str = "cuda",
         target_image_size: int = 512,
-        vae_downsample_f: int = 32
+        vae_downsample_f: int = 32,
+        use_sgl: bool = True
     ):
         """
         :param model_path: HuggingFace 模型路径 (Mantis.from_pretrained 用)
@@ -56,6 +58,7 @@ class MantisEngine(EngineBase):
         self.checkpoint_sub_path = checkpoint_sub_path
         self.target_image_size = target_image_size
         self.vae_downsample_f = vae_downsample_f
+        self.use_sgl = use_sgl
         
         self.norm_stats = None
         self.unnorm_key = None # 用于缓存当前使用的数据集 key
@@ -180,27 +183,6 @@ class MantisEngine(EngineBase):
             "image_list": [[image_main_tensor, image_wrist_tensor]],
             "instruction": instruction
         }
-    
-    def _preprocess_for_sglang(self, inputs: dict):
-        image_main = inputs['image_main']   # numpy array
-        image_wrist = inputs['image_wrist'] # numpy array
-        instruction = inputs.get('instruction', "")
-
-        # 1. 转为 PIL Image
-        pil_main = Image.fromarray(image_main)
-        pil_wrist = Image.fromarray(image_wrist)
-
-        # 2. (可选) 如果你必须强制 Resize 到 512/256，在这里做
-        # 注意：Qwen2-VL 擅长处理动态分辨率，强行 Resize 可能会降低性能
-        # 如果必须保留原本逻辑：
-        pil_main = pil_main.resize((512, 512))
-        pil_wrist = pil_wrist.resize((256, 256))
-
-        return {
-            # 直接返回 PIL 对象列表
-            "image_list": [pil_main, pil_wrist], 
-            "instruction": instruction
-        }
         
     def _postprocess(self, output_action, relation, num_patches):
         """
@@ -226,14 +208,27 @@ class MantisEngine(EngineBase):
         logger.info(f'unnorm actions: {unnorm_actions}')
         return unnorm_actions
 
+    def _sample_action(self, model_instance, processed_input):
+        with torch.autocast(device_type=self.device, dtype=torch.bfloat16):
+            return model_instance.sample_actions(
+                caption=processed_input['instruction'],
+                input_images=processed_input['image_list'],
+                num_images_per_prompt=1,
+                gap=25, # 源码默认值
+                eval_mode=None # 默认为 None
+            )
+
     @torch.no_grad()
     def predict(self, input_data: dict) -> dict:
         """
         标准推理接口
         """
         # 1. 预处理
-        processed_input = self._preprocess(input_data)
-        # processed_input = self._preprocess_for_sglang(input_data)
+        if self.use_sgl:
+            processed_input = self._preprocess_sgl(input_data)
+        else:
+            processed_input = self._preprocess(input_data)
+        
         
         # 2. 模型推理 (对应源码 inference 中的 model.sample_actions)
         # 获取内部模型 (处理 DDP module 包装情况)
@@ -247,14 +242,20 @@ class MantisEngine(EngineBase):
         #         gap=25, # 源码默认值
         #         eval_mode=None # 默认为 None
         #     )
-        with torch.autocast(device_type=self.device, dtype=torch.bfloat16):
-            output_action, relation, num_patches = model_instance.sample_actions(
-                caption=processed_input['instruction'],
-                input_images=processed_input['image_list'],
-                num_images_per_prompt=1,
-                gap=25, # 源码默认值
-                eval_mode=None # 默认为 None
-            )
+        
+        # with torch.autocast(device_type=self.device, dtype=torch.bfloat16):
+        # output_action, relation, num_patches = model_instance.sample_actions(
+        #     caption=processed_input['instruction'],
+        #     input_images=processed_input['image_list'],
+        #     num_images_per_prompt=1,
+        #     gap=25, # 源码默认值
+        #     eval_mode=None # 默认为 None
+        # )
+        
+        if self.use_sgl:
+            output_action, relation, num_patches = self._sample_action_sgl(model_instance, processed_input)
+        else:
+            output_action, relation, num_patches = self._sample_action(model_instance, processed_input)
 
         # 3. 后处理 (反归一化)
         # 此时 output_action 还在 GPU 上，或者已经是 tensor，Mantis 源码里看似 output_action 出来是 Tensor
@@ -283,7 +284,8 @@ if __name__ == "__main__":
     # 简单测试 MantisEngine
     engine = MantisEngine(
         model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_unscrew_the_bottle_cap_agibot_image_action/mantis_unscrew_the_bottle_cap_image_action_agibot/checkpoint-54750",  # 替换为实际路径
-        norm_file_path="inference/mantis_models/norm_stats.json"  # 替换为实际路径
+        norm_file_path="inference/mantis_models/norm_stats.json",  # 替换为实际路径
+        use_sgl=True
     )
     engine.load_model()
     engine.warmup()
