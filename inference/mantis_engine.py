@@ -100,6 +100,11 @@ class MantisEngine(EngineBase, MantisEngineSglMixin):
         self.model.to(self.device)
         self.model.eval()
 
+        # 4.5. 初始化 SGLang (如果启用)
+        if self.use_sgl:
+            logger.info("Initializing SGLang engine...")
+            self.model.init_sgl()
+
         # 5. 加载归一化统计数据
         # 对应源码: with open(norm_file_path, "r") as f ...
         logger.info(f"Loading norm stats from: {self.norm_file_path}")
