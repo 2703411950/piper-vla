@@ -123,9 +123,6 @@ class Mantis(PreTrainedModel, MantisSglMixin):
         #         if module is not None:
         #             module.requires_grad_(True)
         
-        if self.use_sgl:
-            self.init_sgl()
-        
     
     def get_input_embeddings(self):
         if self.model.mllm_backbone is None:
