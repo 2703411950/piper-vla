@@ -26,6 +26,7 @@ from transformers import Qwen2_5_VLForConditionalGeneration
 
 from inference.sgl_mixin import MantisSglMixin
 
+
 class MantisConfig(MLLMInContextConfig):
     model_type = "mantis"
 

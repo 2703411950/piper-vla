@@ -18,6 +18,7 @@ from transformers import (
 
 from .transformer_encoder import Qwen2Encoder
 from .action_model.action_model import ActionModel
+from inference.sgl_mixin import MantisSglMixin
 
 
 class MLLMInContextConfig(PretrainedConfig):
@@ -55,7 +56,7 @@ class MLLMInContextConfig(PretrainedConfig):
         self.training_mode = kwargs.get("training_mode")
 
 
-class MLLMInContext(PreTrainedModel):
+class MLLMInContext(PreTrainedModel, MantisSglMixin):
     def __init__(
         self,
         config: MLLMInContextConfig,
@@ -770,69 +771,6 @@ class MLLMInContext(PreTrainedModel):
         mask = (indices > boa_pos[:, None]) & (indices < eoa_pos[:, None])
         mask = mask.to(prompt_embeds.device)
 
-        prompt_embeds = prompt_embeds[mask].view(
-            batch_size, -1, prompt_embeds.size(-1)
-        )
-
-        return prompt_embeds
-
-    def encode_condition_action_sgl(
-        self, input_ids, mllm_output, **kwargs
-    ):
-        # prompt_embeds = mllm_output.hidden_states[-1]
-        device = input_ids.device
-        
-        # prompt_embeds = mllm_output['meta_info']['hidden_states']
-        for i in range(len(mllm_output["meta_info"]["hidden_states"])):
-            mllm_output["meta_info"]["hidden_states"][i] = torch.tensor(
-                mllm_output["meta_info"]["hidden_states"][i], dtype=torch.bfloat16
-            )
-        prompt_embeds = torch.cat(
-            [
-                i.unsqueeze(0) if len(i.shape) == 1 else i
-                for i in mllm_output["meta_info"]["hidden_states"]
-            ]
-        )
-        prompt_embeds = prompt_embeds.to(device)
-        # print('device :', device)
-        # print(prompt_embeds)
-        # print(prompt_embeds.shape)
-        
-        # 2. 计算图片膨胀带来的偏移量 (Offset)
-        # 假设 input_ids 长度为 380，embeds 长度为 507，说明图片多占了 127 个位置
-        batch_size, input_seq_len = input_ids.shape
-        embed_seq_len = prompt_embeds.shape[0]
-        
-        # 如果是 Batch Size > 1，这里需要更复杂的逻辑处理（假设这里 BS=1）
-        # 偏移量 = 实际Embedding长度 - 输入Token长度
-        offset = embed_seq_len - input_seq_len
-        
-        boa_pos = torch.where(input_ids == self.boa_token_id)[1]
-        eoa_pos = torch.where(input_ids == self.eoa_token_id)[1]
-        
-        # 关键修正：加上偏移量
-        boa_pos = boa_pos + offset
-        eoa_pos = eoa_pos + offset
-
-        # batch_size, seq_len = input_ids.shape
-        # indices = torch.arange(seq_len, device=device)[None, :].expand(
-        #     batch_size, -1
-        # )
-        
-        # 4. 生成 Mask (基于 Embedding 的真实长度)
-        # indices 范围应该是 [0, 507)，而不是 [0, 380)
-        indices = torch.arange(embed_seq_len, device=device)[None, :].expand(
-            batch_size, -1
-        )
-        mask = (indices > boa_pos[:, None]) & (indices < eoa_pos[:, None])
-        mask = mask.to(device)
-
-        # 5. 提取 Embedding
-        # 此时 mask 的形状是 [1, 507]，prompt_embeds 是 [507, 2048]，可以匹配
-        # 注意：这里假设 batch_size = 1，如果 > 1，prompt_embeds 需要先 reshape 成 [B, L, D]
-        if batch_size == 1:
-            prompt_embeds = prompt_embeds.unsqueeze(0) # [1, 507, 2048]
-            
         prompt_embeds = prompt_embeds[mask].view(
             batch_size, -1, prompt_embeds.size(-1)
         )
