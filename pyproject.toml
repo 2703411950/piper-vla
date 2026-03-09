@@ -15,7 +15,7 @@ dependencies = [
     "uvicorn>=0.39.0",
     "num2words @ git+https://github.com/savoirfairelinux/num2words.git",
     "qwen_vl_utils",
-    "transformers==4.49.0",
+    "transformers>=4.55.0",
     "accelerate==1.10.1",
     "diffusers==0.34.0",
     "datasets",
@@ -30,7 +30,6 @@ dependencies = [
     "msgpack-numpy>=0.4.8",
     "python-multipart>=0.0.21",
     "lerobot==0.4.0",
-    "sglang>=0.5.2",
     "pybase64>=1.4.3",
     "nest-asyncio>=1.6.0",
     "openai>=2.16.0",
@@ -43,3 +42,4 @@ dependencies = [
 [[tool.uv.index]]
 url = "https://mirrors.aliyun.com/pypi/simple"
 default = true
+

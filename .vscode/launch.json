@@ -1,11 +1,15 @@
 {
     "configurations": [
+
         {
             "name": "PyDbg: Mantis Engine Module",
             "type": "debugpy",
             "request": "launch",
             "module": "inference.mantis_engine",
-            "python": "${workspaceFolder}/.venv/bin/python"
+            "python": "${workspaceFolder}/.venv/bin/python",
+            "env": {
+                "SGLANG_DISABLE_CUDNN_CHECK": "1"
+            }
         }
     ]
 }

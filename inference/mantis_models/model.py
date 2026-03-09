@@ -18,7 +18,7 @@ from transformers import (
 
 from .transformer_encoder import Qwen2Encoder
 from .action_model.action_model import ActionModel
-from inference.sgl_mixin import MantisSglMixin
+from inference.sgl_mixin import MLLMInContextSglMixin
 
 
 class MLLMInContextConfig(PretrainedConfig):
@@ -56,7 +56,7 @@ class MLLMInContextConfig(PretrainedConfig):
         self.training_mode = kwargs.get("training_mode")
 
 
-class MLLMInContext(PreTrainedModel, MantisSglMixin):
+class MLLMInContext(PreTrainedModel, MLLMInContextSglMixin):
     def __init__(
         self,
         config: MLLMInContextConfig,

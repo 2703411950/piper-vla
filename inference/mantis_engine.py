@@ -1,4 +1,5 @@
 import torch
+import torch.profiler
 import logging
 import numpy as np
 import json
@@ -304,48 +305,90 @@ if __name__ == "__main__":
 
     output = engine.predict(test_input)
     logger.info("Predicted action:", output["action"])
-    
-    # ================= 新增：频率测试逻辑 =================
-    num_test = 100
-    print(f"\n🚀 开始进行 {num_test} 次动作输出频率测试...")
-    
+
+    # ================= PyTorch Profiler：定位性能瓶颈 =================
+    num_profiler_warmup = 2
+    num_profiler_active = 5
+    trace_dir = "profiler_trace"
+    os.makedirs(trace_dir, exist_ok=True)
+
+    def _run_one_step(step_idx):
+        test_input = engine._get_dummy_input()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        output = engine.predict(test_input)
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        return output
+
+    print(f"\n🔬 PyTorch Profiler: warmup={num_profiler_warmup}, active={num_profiler_active}")
+    with torch.profiler.profile(
+        activities=[
+            torch.profiler.ProfilerActivity.CPU,
+            torch.profiler.ProfilerActivity.CUDA,
+        ],
+        schedule=torch.profiler.schedule(
+            wait=0,
+            warmup=num_profiler_warmup,
+            active=num_profiler_active,
+            repeat=1,
+        ),
+        on_trace_ready=torch.profiler.tensorboard_trace_handler(trace_dir),
+        record_shapes=True,
+        profile_memory=True,
+        with_stack=True,
+        with_flops=True,
+    ) as prof:
+        for step in range(num_profiler_warmup + num_profiler_active):
+            _run_one_step(step)
+            prof.step()
+
+    # 打印按 CPU 时间排序的 Top 算子
+    print("\n" + "=" * 60)
+    print("📊 PyTorch Profiler 报告 (按 CPU 时间排序 Top 20)")
+    print("=" * 60)
+    print(prof.key_averages().table(sort_by="cpu_time_total", row_limit=20))
+
+    # 打印按 CUDA 时间排序的 Top 算子（若有 GPU）
+    if torch.cuda.is_available():
+        print("\n" + "=" * 60)
+        print("📊 PyTorch Profiler 报告 (按 CUDA 时间排序 Top 20)")
+        print("=" * 60)
+        print(prof.key_averages().table(sort_by="cuda_time_total", row_limit=20))
+
+    # 导出 Chrome Trace，可用 Chrome 打开 chrome://tracing 加载
+    trace_path = os.path.join(trace_dir, "mantis_engine_trace.json")
+    prof.export_chrome_trace(trace_path)
+    print(f"\n📁 Chrome Trace 已保存: {trace_path}")
+    print("   在 Chrome 地址栏打开 chrome://tracing ，Load 该文件可查看时间线。")
+
+    # ================= 频率测试逻辑（可选，不包在 profiler 里） =================
+    num_test = 20
+    print(f"\n🚀 进行 {num_test} 次动作输出频率测试...")
     total_time = 0.0
     total_actions = 0
-    
     for i in range(num_test):
         test_input = engine._get_dummy_input()
-        # 1. 确保 GPU 空闲后开始计时
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         t_start = time.time()
-        
-        # 2. 执行推理
         output = engine.predict(test_input)
-        
-        # 3. 确保 GPU 运算完毕后结束计时
         if torch.cuda.is_available():
             torch.cuda.synchronize()
         t_end = time.time()
-        
         run_time = t_end - t_start
         total_time += run_time
-        
-        # 获取单次生成的动作步数 (Chunk Size)
-        # final_action 的 shape 通常是 (T, D)，例如 (75, 14)，其中 75 就是生成的动作数
-        chunk_size = output["action"].shape[0] 
+        chunk_size = output["action"].shape[0]
         total_actions += chunk_size
-        
         print(f"  - 第 {i+1} 次: 耗时 {run_time*1000:.2f} ms, 生成动作数 {chunk_size}")
 
-    # 4. 计算平均值
     avg_time = total_time / num_test
     inference_fps = num_test / total_time
     action_fps = total_actions / total_time
-    
-    print("\n" + "="*45)
+    print("\n" + "=" * 45)
     print("📊 动作输出频率测试报告")
-    print("="*45)
+    print("=" * 45)
     print(f"平均单次推理耗时 : {avg_time*1000:.2f} ms")
     print(f"平均推理频率 (FPS) : {inference_fps:.2f} Hz")
     print(f"平均动作输出频率   : {action_fps:.2f} Hz  <--- (真实动作频率)")
-    print("="*45)
+    print("=" * 45)
