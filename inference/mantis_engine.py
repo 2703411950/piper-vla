@@ -11,8 +11,8 @@ from torchvision.transforms import v2
 from torchvision.transforms.functional import to_tensor
 from torchvision.transforms import functional
 
-# 导入你提供的源码类
-# 假设你的源码在 models.mantis_src 包下
+# 导入源码类
+# 假设源码在 models.mantis_src 包下
 from .mantis_models.mantis import Mantis
 from .engine_base import EngineBase
 from .sgl_mixin import MantisEngineSglMixin
