@@ -18,7 +18,7 @@ from transformers import (
     Qwen2Config,
 )
 
-from models.transformer_encoder import Qwen2Encoder
+from .transformer_encoder import Qwen2Encoder
 from .action_model.action_model import LayerwiseFlowmatchingActionHead
 
 
@@ -81,8 +81,8 @@ class MLLMInContext(PreTrainedModel):
         # self.mllm_backbone = Qwen2_5_VLForConditionalGeneration.from_pretrained(
         self.mllm_backbone = Qwen3VLForConditionalGeneration.from_pretrained(
             config.mllm_id, 
-            # attn_implementation="flash_attention_2",
-            attn_implementation="eager",
+            attn_implementation="flash_attention_2",
+            # attn_implementation="eager",
             dtype=torch.bfloat16,
         )
         self.mllm_backbone.model.config.use_sliding_window = False

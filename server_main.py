@@ -3,6 +3,7 @@ import sys
 import logging
 from transport.server import HTTPServer
 from inference.mantis_engine import MantisEngine
+from inference.mantis_flow_depth_engine import MantisFlowDepthEngine
 import numpy as np
 
 logging.basicConfig(
@@ -25,9 +26,14 @@ class MockVLAModel:
         return {"action": np.random.rand(7), "status": "ok"}
 
 def main():
-    engine = MantisEngine(
-        model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_unscrew_the_bottle_cap_agibot_image_action/mantis_unscrew_the_bottle_cap_image_action_agibot/checkpoint-54750",  # 替换为实际路径
-        norm_file_path="inference/mantis_models/norm_stats.json"  # 替换为实际路径
+    # engine = MantisEngine(
+    #     model_path="/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis/output_unscrew_the_bottle_cap_agibot_image_action/mantis_unscrew_the_bottle_cap_image_action_agibot/checkpoint-54750",  # 替换为实际路径
+    #     norm_file_path="inference/mantis_models/norm_stats.json"  # 替换为实际路径
+    # )
+    engine = MantisFlowDepthEngine(
+        model_path = "/inspire/hdd/project/qproject-fundationmodel/yangyi-253108120173/yangyi/RoboTwin/policy/Mantis_flow_depth/output_robotwin_all/mantis_robotwin_all/checkpoint-36000",
+        norm_file_path="inference/mantis_models/norm_stats.json",  # 替换为实际路径
+        norm_key="test" # 替换为实际的 task_name
     )
     engine.load_model()
     engine.warmup()

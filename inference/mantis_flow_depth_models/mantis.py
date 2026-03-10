@@ -4,7 +4,7 @@ import numpy as np
 
 from tqdm import tqdm
 from typing import Optional, Union, List
-from models.model import MLLMInContextConfig, MLLMInContext
+from .model import MLLMInContextConfig, MLLMInContext
 
 from transformers import PreTrainedModel
 from diffusers.models import AutoencoderDC

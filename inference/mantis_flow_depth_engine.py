@@ -1,16 +1,11 @@
 import os
 import sys
 import json
+import time
 import torch
 import numpy as np
 import logging
 from torchvision.transforms.functional import to_tensor
-
-# 确保能正确导入模型和工具
-current_file_path = os.path.abspath(__file__)
-parent_directory = os.path.dirname(os.path.dirname(current_file_path))
-if parent_directory not in sys.path:
-    sys.path.append(parent_directory)
 
 from .engine_base import EngineBase
 from .mantis_flow_depth_models.mantis import Mantis
@@ -18,7 +13,7 @@ from .utils.transforms import _make_transform, normalize_and_pad, unnormalize_an
 
 logger = logging.getLogger(__name__)
 
-class MantisEngine(EngineBase):
+class MantisFlowDepthEngine(EngineBase):
     def __init__(self, 
                  model_path: str, 
                  norm_file_path: str, 
@@ -139,7 +134,7 @@ class MantisEngine(EngineBase):
         # 2. 准备状态输入 (归一化 state)
         state_np = input_data["state"]
         state_tensor = torch.tensor(state_np, dtype=torch.float32)
-        state_tensor = normalize_and_pad(state_tensor, self.norm_stats['observation.state'], self.max_state_dim).unsqueeze(0)
+        state_tensor = normalize_and_pad(state_tensor, self.norm_stats['action'], self.max_state_dim).unsqueeze(0)
         
         model_dtype = next(self.model.model.policy_head.parameters()).dtype
         state_tensor = state_tensor.to(dtype=model_dtype, device=self.device)
@@ -160,3 +155,100 @@ class MantisEngine(EngineBase):
         return {
             "action": actions_unnorm.numpy(),
         }
+
+if __name__ == "__main__":
+    import argparse
+    import time
+    
+    # 将父级目录加入到 path 中，解决直接运行时的 ImportError relative import 报错
+    import sys
+    import os
+    current_dir = os.path.dirname(os.path.abspath(__file__))
+    parent_dir = os.path.dirname(current_dir)
+    if current_dir not in sys.path:
+        sys.path.insert(0, current_dir)
+    if parent_dir not in sys.path:
+        sys.path.insert(0, parent_dir)
+    
+    # 测试 MantisFlowDepthEngine 真实加载模型推理
+    logging.basicConfig(level=logging.INFO)
+    print("Testing MantisFlowDepthEngine initialization with real model...")
+    
+    # 用户指定的真实模型路径
+    model_path = "/inspire/hdd/project/qproject-fundationmodel/yangyi-253108120173/yangyi/RoboTwin/policy/Mantis_flow_depth/output_robotwin_all/mantis_robotwin_all/checkpoint-36000"
+    
+    # 需要提供真实的 norm_file_path 和 norm_key
+    # 假设归一化文件在模型路径或项目某处，或者这里填写一个已知可用的文件路径
+    # 如果运行报错找不到此文件，请替换为正确的 norm_stats.json 路径
+    norm_file_path = os.path.join(model_path, "norm_stats.json")
+    if not os.path.exists(norm_file_path):
+        # 尝试使用 inference/mantis_models 下的 norm 文件
+        norm_file_path = "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/piper-vla/inference/mantis_models/norm_stats.json"
+        
+    norm_key = "test" # 请根据实际的 task_name 修改
+    
+    try:
+        engine = MantisFlowDepthEngine(
+            model_path=model_path,
+            norm_file_path=norm_file_path, 
+            norm_key=norm_key,
+            device="cuda" if torch.cuda.is_available() else "cpu"
+        )
+        
+        # 加载真实模型权重
+        engine.load_model()
+        
+        print(f"Testing predict pipeline on device: {engine.device}")
+        dummy_input = engine._get_dummy_input()
+        
+        # warmup 
+        print("Warming up...")
+        for _ in range(2):
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+            engine.predict(dummy_input)
+            
+        print("Warmup finished.")
+        
+        num_test = 20
+        print(f"\n🚀 Running {num_test} inference tests...")
+        total_time = 0.0
+        total_actions = 0
+        
+        for i in range(num_test):
+            test_input = engine._get_dummy_input()
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+            t_start = time.time()
+            output = engine.predict(test_input)
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+            t_end = time.time()
+            
+            run_time = t_end - t_start
+            total_time += run_time
+            chunk_size = output["action"].shape[0] if isinstance(output["action"], np.ndarray) else 1
+            total_actions += chunk_size
+            
+            print(f"  - Step {i+1}: Cost {run_time*1000:.2f} ms")
+            if i == 0:
+                print(f"    Action output shape: {output['action'].shape}")
+                print(f"    First 5 action elements: {output['action'][0][:5] if output['action'].ndim > 1 else output['action'][:5]}")
+
+        avg_time = total_time / num_test
+        inference_fps = num_test / total_time
+        action_fps = total_actions / total_time
+        print("\n" + "=" * 45)
+        print("📊 Action Output Frequency Test Report")
+        print("=" * 45)
+        print(f"Average time per inference: {avg_time*1000:.2f} ms")
+        print(f"Average Inference (FPS): {inference_fps:.2f} Hz")
+        print(f"Average Action Output FPS: {action_fps:.2f} Hz")
+        print("=" * 45)
+        print("MantisFlowDepthEngine test passed!")
+        
+    except Exception as e:
+        print(f"Test failed: {e}")
+        import traceback
+        traceback.print_exc()
+
