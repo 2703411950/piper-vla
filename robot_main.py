@@ -1,26 +1,61 @@
 # robot_main.py
-from transport.client import InferenceClient
-import numpy as np
+import argparse
 import time
-import json
 import logging
 import sys
-import os
+from pathlib import Path
 
+import yaml
 
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
-    handlers=[
-        logging.FileHandler("log/robot_operation.log"),
-        logging.StreamHandler(sys.stdout)
-    ]
-)
-logger = logging.getLogger("RobotMain")
+from transport.client import create_inference_client
+
 
 from data_utils.robot_controller import RobotController
 from drivers.piper_arm import PiperArm
 from drivers.realsense_camera import RealSenseCamera
+
+
+DEFAULT_CONFIG_PATH = Path("config/robot_main.yaml")
+logger = logging.getLogger("RobotMain")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Start robot control with remote or local inference.")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=DEFAULT_CONFIG_PATH,
+        help=f"Path to the YAML config file. Default: {DEFAULT_CONFIG_PATH}",
+    )
+    return parser.parse_args()
+
+
+def load_config(config_path: Path) -> dict:
+    if not config_path.exists():
+        raise FileNotFoundError(f"Config file not found: {config_path}")
+    with config_path.open("r", encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    if not isinstance(data, dict):
+        raise ValueError(f"Config file must contain a YAML mapping: {config_path}")
+    return data
+
+
+def setup_logging(logging_config: dict) -> logging.Logger:
+    log_file = Path(logging_config["file"])
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=getattr(logging, logging_config.get("level", "INFO").upper()),
+        format=logging_config.get(
+            "format",
+            "%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        ),
+        handlers=[
+            logging.FileHandler(log_file),
+            logging.StreamHandler(sys.stdout),
+        ],
+        force=True,
+    )
+    return logging.getLogger("RobotMain")
 
 CAMERA_CONFIG = {
     "main":   "151222071331",
@@ -65,9 +100,10 @@ def stop_devices(left_arm, right_arm, cameras):
         logger.error(f"关闭设备时发生错误: {e}")
 
 def main():
-    proxy_url = "https://nat-notebook-inspire.sii.edu.cn/ws-6040202d-b785-4b37-98b0-c68d65dd52ce/project-3cc580f0-7528-47d3-8456-ed6994854373/user-c544f38e-05a6-49f5-88a8-77b047301bc4/vscode/d1da3813-0b66-47c4-8f1d-9c084003107b/d5fc2dba-3ad6-4ea3-9823-945ba77bc8ba/proxy/8000/"
-    # 初始化客户端
-    client = InferenceClient(server_url=proxy_url)
+    args = parse_args()
+    config = load_config(args.config)
+    setup_logging(config["logging"])
+    client = create_inference_client(config["inference"])
     
     # 变量初始化，防止 finally 中访问未定义的变量报错
     left_arm, right_arm, cameras = None, None, None
@@ -101,7 +137,7 @@ def main():
                 continue
 
             # B. 添加指令 (如果是固定指令)
-            input_data['instruction'] = "Pick up both bottles and put down"
+            input_data['instruction'] = config["instruction"]["text"]
             
             # C. 发送推理请求
             logger.info(f"[{step_count}] Sending request...")
