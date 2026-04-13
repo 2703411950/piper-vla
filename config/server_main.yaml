@@ -1,0 +1,33 @@
+logging:
+  level: INFO
+  file: log/robot_operation.log
+  format: "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+
+engine:
+  type: MantisFastEngine
+  params:
+    model_path: /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+    device: cuda
+    enable_fast_vlm: true
+    default_instruction: piper put object into bag
+    input_size: 16
+
+# For MantisEngine, switch type and use params like:
+# norm_file_path: inference/mantis_models/norm_stats.json
+# checkpoint_sub_path: model.pt
+# target_image_size: 512
+# vae_downsample_f: 32
+# use_sgl: true
+
+runtime:
+  warmup: true
+  # benchmark only
+  skip_server: false
+
+benchmark:
+  enabled: true
+  warmup: 2
+  repeats: 5
+
+server:
+  port: 8000

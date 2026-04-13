@@ -89165,3 +89165,198 @@ TypeError: 'NoneType' object is not subscriptable
 2026-01-30 11:10:49,544 [INFO] RobotMain: 正在停止设备...
 2026-01-30 11:10:50,640 [INFO] RobotMain: ✅ 所有设备已断开连接。
 2026-01-30 11:10:50,641 [INFO] RobotMain: 程序已结束。
+2026-04-12 07:29:55,263 [INFO] inference.mantis_fast_engine: Loading mantis-fast model from /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+2026-04-12 07:29:55,278 [INFO] inference.mantis_fast_engine: Using source repo at /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis_flow_depth_use_metaqury
+2026-04-12 07:30:07,341 [INFO] inference.mantis_fast_engine: mantis-fast ready: state_dim=32 chunk_size=32 fast_vlm=True
+2026-04-12 07:30:07,341 [INFO] inference.engine_base: Warming up engine...
+2026-04-12 07:30:07,345 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:11,156 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=3810.94 ms
+2026-04-12 07:30:11,156 [INFO] inference.engine_base: Engine warmup completed.
+2026-04-12 07:30:11,156 [INFO] inference.mantis_fast_engine: Benchmarking mantis-fast with dummy inputs: warmup=1 repeats=3
+2026-04-12 07:30:11,159 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:11,263 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=103.11 ms
+2026-04-12 07:30:11,265 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:11,365 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=99.47 ms
+2026-04-12 07:30:11,365 [INFO] inference.mantis_fast_engine: mantis-fast benchmark iter=0 latency=102.48 ms
+2026-04-12 07:30:11,368 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:11,462 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=94.24 ms
+2026-04-12 07:30:11,462 [INFO] inference.mantis_fast_engine: mantis-fast benchmark iter=1 latency=97.07 ms
+2026-04-12 07:30:11,465 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:11,557 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=92.32 ms
+2026-04-12 07:30:11,557 [INFO] inference.mantis_fast_engine: mantis-fast benchmark iter=2 latency=95.04 ms
+2026-04-12 07:30:11,558 [INFO] inference.mantis_fast_engine: mantis-fast benchmark summary: mean=98.20 ms min=95.04 ms max=102.48 ms fps=10.18
+2026-04-12 07:30:11,558 [INFO] RobotMain: mantis-fast benchmark stats: {'mean_ms': 98.20055961608887, 'min_ms': 95.0433537364006, 'max_ms': 102.48414799571037, 'fps': 10.18324135737576}
+2026-04-12 07:30:11,560 [INFO] RobotMain: MANTIS_SKIP_SERVER=1, exiting after benchmark.
+2026-04-12 07:30:22,351 [INFO] inference.mantis_fast_engine: Loading mantis-fast model from /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+2026-04-12 07:30:22,351 [INFO] inference.mantis_fast_engine: Using source repo at /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis_flow_depth_use_metaqury
+2026-04-12 07:30:34,012 [INFO] inference.mantis_fast_engine: mantis-fast ready: state_dim=32 chunk_size=32 fast_vlm=True
+2026-04-12 07:30:34,012 [INFO] inference.engine_base: Warming up engine...
+2026-04-12 07:30:34,017 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:36,651 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=2633.85 ms
+2026-04-12 07:30:36,651 [INFO] inference.engine_base: Engine warmup completed.
+2026-04-12 07:30:36,651 [INFO] inference.mantis_fast_engine: Benchmarking mantis-fast with dummy inputs: warmup=1 repeats=1
+2026-04-12 07:30:36,654 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:36,756 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=102.02 ms
+2026-04-12 07:30:36,759 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:36,854 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=94.75 ms
+2026-04-12 07:30:36,854 [INFO] inference.mantis_fast_engine: mantis-fast benchmark iter=0 latency=97.68 ms
+2026-04-12 07:30:36,855 [INFO] inference.mantis_fast_engine: mantis-fast benchmark summary: mean=97.68 ms min=97.68 ms max=97.68 ms fps=10.24
+2026-04-12 07:30:36,855 [INFO] RobotMain: mantis-fast benchmark stats: {'mean_ms': 97.67578169703484, 'min_ms': 97.67578169703484, 'max_ms': 97.67578169703484, 'fps': 10.237952362661842}
+2026-04-12 07:30:36,856 [INFO] transport.server: Starting HTTP Inference Server on port 8000...
+2026-04-12 07:30:49,150 [INFO] transport.server: Received keys: ['image_main', 'image_wrist', 'instruction', 'states']
+2026-04-12 07:30:49,153 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:30:49,325 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=172.71 ms
+2026-04-12 07:30:49,326 [INFO] transport.server: Inference time: 0.1755s
+2026-04-12 07:31:21,872 [INFO] inference.mantis_fast_engine: Loading mantis-fast model from /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+2026-04-12 07:31:21,872 [INFO] inference.mantis_fast_engine: Using source repo at /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/Mantis_flow_depth_use_metaqury
+2026-04-12 07:31:33,081 [INFO] inference.mantis_fast_engine: mantis-fast ready: state_dim=32 chunk_size=32 fast_vlm=True
+2026-04-12 07:31:33,082 [INFO] inference.engine_base: Warming up engine...
+2026-04-12 07:31:33,085 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:31:35,756 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=2671.12 ms
+2026-04-12 07:31:35,757 [INFO] inference.engine_base: Engine warmup completed.
+2026-04-12 07:31:35,758 [INFO] inference.mantis_fast_engine: Benchmarking mantis-fast with dummy inputs: warmup=0 repeats=1
+2026-04-12 07:31:35,761 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:31:35,863 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=101.70 ms
+2026-04-12 07:31:35,863 [INFO] inference.mantis_fast_engine: mantis-fast benchmark iter=0 latency=104.95 ms
+2026-04-12 07:31:35,864 [INFO] inference.mantis_fast_engine: mantis-fast benchmark summary: mean=104.95 ms min=104.95 ms max=104.95 ms fps=9.53
+2026-04-12 07:31:35,864 [INFO] RobotMain: mantis-fast benchmark stats: {'mean_ms': 104.94604706764221, 'min_ms': 104.94604706764221, 'max_ms': 104.94604706764221, 'fps': 9.528705729673241}
+2026-04-12 07:31:35,865 [INFO] transport.server: Starting HTTP Inference Server on port 8000...
+2026-04-12 07:31:47,646 [INFO] transport.server: Received keys: ['image_main', 'image_wrist', 'instruction', 'states']
+2026-04-12 07:31:47,648 [INFO] inference.mantis_fast_engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-12 07:31:47,769 [INFO] inference.mantis_fast_engine: mantis-fast predict done: action_shape=(32, 32) latency=120.46 ms
+2026-04-12 07:31:47,769 [INFO] transport.server: Inference time: 0.1232s
+2026-04-13 07:47:29,815 [INFO] inference.mantis_fast.engine: Loading mantis-fast model from /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+2026-04-13 07:48:25,881 [INFO] inference.mantis_fast.engine: mantis-fast ready: state_dim=32 chunk_size=32 fast_vlm=True
+2026-04-13 07:48:25,882 [INFO] inference.engine_base: Warming up engine...
+2026-04-13 07:48:26,194 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:48:36,554 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=10359.06 ms
+2026-04-13 07:48:36,554 [INFO] inference.engine_base: Engine warmup completed.
+2026-04-13 07:48:36,554 [INFO] inference.mantis_fast.engine: Benchmarking mantis-fast with dummy inputs: warmup=1 repeats=2
+2026-04-13 07:48:36,558 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:48:36,657 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=98.81 ms
+2026-04-13 07:48:36,660 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:48:36,751 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=91.04 ms
+2026-04-13 07:48:36,751 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=0 latency=94.21 ms
+2026-04-13 07:48:36,754 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:48:36,843 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=89.16 ms
+2026-04-13 07:48:36,843 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=1 latency=92.23 ms
+2026-04-13 07:48:36,844 [INFO] inference.mantis_fast.engine: mantis-fast benchmark summary: mean=93.22 ms min=92.23 ms max=94.21 ms fps=10.73
+2026-04-13 07:48:36,844 [INFO] RobotMain: mantis-fast benchmark stats: {'mean_ms': 93.22076849639416, 'min_ms': 92.22695231437683, 'max_ms': 94.21458467841148, 'fps': 10.727223301518702}
+2026-04-13 07:48:36,844 [INFO] RobotMain: MANTIS_SKIP_SERVER=1, exiting after benchmark.
+2026-04-13 07:49:05,644 [INFO] inference.mantis_fast.engine: Loading mantis-fast model from /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+2026-04-13 07:49:13,105 [INFO] inference.mantis_fast.engine: mantis-fast ready: state_dim=32 chunk_size=32 fast_vlm=True
+2026-04-13 07:49:13,105 [INFO] inference.engine_base: Warming up engine...
+2026-04-13 07:49:13,108 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:49:15,274 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=2165.27 ms
+2026-04-13 07:49:15,274 [INFO] inference.engine_base: Engine warmup completed.
+2026-04-13 07:49:15,274 [INFO] inference.mantis_fast.engine: Benchmarking mantis-fast with dummy inputs: warmup=1 repeats=1
+2026-04-13 07:49:15,277 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:49:15,370 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=93.07 ms
+2026-04-13 07:49:15,373 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:49:15,465 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=91.35 ms
+2026-04-13 07:49:15,465 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=0 latency=94.12 ms
+2026-04-13 07:49:15,465 [INFO] inference.mantis_fast.engine: mantis-fast benchmark summary: mean=94.12 ms min=94.12 ms max=94.12 ms fps=10.63
+2026-04-13 07:49:15,465 [INFO] RobotMain: mantis-fast benchmark stats: {'mean_ms': 94.11678463220596, 'min_ms': 94.11678463220596, 'max_ms': 94.11678463220596, 'fps': 10.625097360772019}
+2026-04-13 07:49:15,466 [INFO] transport.server: Starting HTTP Inference Server on port 8000...
+2026-04-13 07:49:40,395 [INFO] transport.server: Received keys: ['image_main', 'image_wrist', 'instruction', 'states']
+2026-04-13 07:49:40,405 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='dummy speed test' images=2 state_shape=(1, 32)
+2026-04-13 07:49:40,684 [ERROR] transport.server: Server Error: The size of tensor a (384) must match the size of tensor b (375) at non-singleton dimension 1
+Traceback (most recent call last):
+  File "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/piper-vla/transport/server.py", line 58, in predict_endpoint
+    result = await asyncio.to_thread(self._run_inference_in_thread, input_data)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.11.14-linux-x86_64-gnu/lib/python3.11/asyncio/threads.py", line 25, in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/.local/share/uv/python/cpython-3.11.14-linux-x86_64-gnu/lib/python3.11/concurrent/futures/thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/piper-vla/transport/server.py", line 38, in _run_inference_in_thread
+    return self.engine.predict(input_data)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/piper-vla/.venv/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/piper-vla/inference/mantis_fast/engine.py", line 106, in predict
+    output_action = self.model.sample_actions_fast(
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/piper-vla/inference/mantis_fast/models/mantis.py", line 661, in sample_actions_fast
+    action_prompt_embeds = self._fast_vlm.forward_action_hidden_states(
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/piper-vla/.venv/lib/python3.11/site-packages/torch/utils/_contextlib.py", line 116, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/piper-vla/inference/mantis_fast/models/fast_inference/fast_vlm.py", line 336, in forward_action_hidden_states
+    self._buf_in.copy_(inputs_embeds)
+RuntimeError: The size of tensor a (384) must match the size of tensor b (375) at non-singleton dimension 1
+2026-04-13 07:50:23,805 [INFO] inference.mantis_fast.engine: Loading mantis-fast model from /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+2026-04-13 07:50:31,086 [INFO] inference.mantis_fast.engine: mantis-fast ready: state_dim=32 chunk_size=32 fast_vlm=True
+2026-04-13 07:50:31,087 [INFO] inference.engine_base: Warming up engine...
+2026-04-13 07:50:31,090 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:50:33,250 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=2159.59 ms
+2026-04-13 07:50:33,250 [INFO] inference.engine_base: Engine warmup completed.
+2026-04-13 07:50:33,250 [INFO] inference.mantis_fast.engine: Benchmarking mantis-fast with dummy inputs: warmup=1 repeats=1
+2026-04-13 07:50:33,253 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:50:33,348 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=94.56 ms
+2026-04-13 07:50:33,351 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:50:33,441 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=90.15 ms
+2026-04-13 07:50:33,441 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=0 latency=92.81 ms
+2026-04-13 07:50:33,441 [INFO] inference.mantis_fast.engine: mantis-fast benchmark summary: mean=92.81 ms min=92.81 ms max=92.81 ms fps=10.77
+2026-04-13 07:50:33,441 [INFO] RobotMain: mantis-fast benchmark stats: {'mean_ms': 92.80853718519211, 'min_ms': 92.80853718519211, 'max_ms': 92.80853718519211, 'fps': 10.774870829011979}
+2026-04-13 07:50:33,442 [INFO] transport.server: Starting HTTP Inference Server on port 8000...
+2026-04-13 07:50:44,991 [INFO] transport.server: Received keys: ['image_main', 'image_wrist', 'instruction', 'states']
+2026-04-13 07:50:44,998 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='dummy speed test' images=2 state_shape=(1, 32)
+2026-04-13 07:50:45,262 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=264.23 ms
+2026-04-13 07:50:45,263 [INFO] transport.server: Inference time: 0.2671s
+2026-04-13 07:50:54,183 [INFO] transport.server: Received keys: ['image_main', 'image_wrist', 'instruction', 'states']
+2026-04-13 07:50:54,185 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='dummy speed test' images=2 state_shape=(1, 32)
+2026-04-13 07:50:54,280 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=95.09 ms
+2026-04-13 07:50:54,281 [INFO] transport.server: Inference time: 0.0979s
+2026-04-13 07:50:54,287 [INFO] transport.server: Received keys: ['image_main', 'image_wrist', 'instruction', 'states']
+2026-04-13 07:50:54,288 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='dummy speed test' images=2 state_shape=(1, 32)
+2026-04-13 07:50:54,380 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=91.78 ms
+2026-04-13 07:50:54,380 [INFO] transport.server: Inference time: 0.0929s
+2026-04-13 07:52:44,809 [INFO] inference.mantis_fast.engine: Loading mantis-fast model from /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+2026-04-13 07:52:52,107 [INFO] inference.mantis_fast.engine: mantis-fast ready: state_dim=32 chunk_size=32 fast_vlm=True
+2026-04-13 07:52:52,107 [INFO] inference.engine_base: Warming up engine...
+2026-04-13 07:52:52,110 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:52:54,244 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=2133.12 ms
+2026-04-13 07:52:54,244 [INFO] inference.engine_base: Engine warmup completed.
+2026-04-13 07:52:54,244 [INFO] inference.mantis_fast.engine: Benchmarking mantis-fast with dummy inputs: warmup=2 repeats=5
+2026-04-13 07:52:54,247 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:52:54,339 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=92.48 ms
+2026-04-13 07:52:54,342 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:52:54,433 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=90.52 ms
+2026-04-13 07:52:54,436 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:52:54,524 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=88.35 ms
+2026-04-13 07:52:54,524 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=0 latency=91.26 ms
+2026-04-13 07:52:54,527 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:52:54,617 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=89.93 ms
+2026-04-13 07:52:54,617 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=1 latency=92.67 ms
+2026-04-13 07:52:54,619 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:52:54,708 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=88.33 ms
+2026-04-13 07:52:54,708 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=2 latency=90.93 ms
+2026-04-13 07:52:54,710 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:52:54,799 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=88.42 ms
+2026-04-13 07:52:54,799 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=3 latency=91.06 ms
+2026-04-13 07:52:54,802 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:52:54,892 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=90.30 ms
+2026-04-13 07:52:54,904 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=4 latency=104.34 ms
+2026-04-13 07:52:54,904 [INFO] inference.mantis_fast.engine: mantis-fast benchmark summary: mean=94.05 ms min=90.93 ms max=104.34 ms fps=10.63
+2026-04-13 07:52:54,904 [INFO] RobotMain: mantis-fast benchmark stats: {'mean_ms': 94.05184462666512, 'min_ms': 90.9283347427845, 'max_ms': 104.34117540717125, 'fps': 10.632433674952983}
+2026-04-13 07:52:54,905 [INFO] transport.server: Starting HTTP Inference Server on port 8000...
+2026-04-13 07:58:34,965 [INFO] inference.mantis_fast.engine: Loading mantis-fast model from /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/ckpts/mantis_piper_put_object_into_bag_image_action/checkpoint-45000
+2026-04-13 07:58:42,222 [INFO] inference.mantis_fast.engine: mantis-fast ready: state_dim=32 chunk_size=32 fast_vlm=True
+2026-04-13 07:58:42,222 [INFO] inference.engine_base: Warming up engine...
+2026-04-13 07:58:42,225 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:58:44,480 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=2254.81 ms
+2026-04-13 07:58:44,481 [INFO] inference.engine_base: Engine warmup completed.
+2026-04-13 07:58:44,481 [INFO] inference.mantis_fast.engine: Benchmarking mantis-fast with dummy inputs: warmup=1 repeats=1
+2026-04-13 07:58:44,484 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:58:44,576 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=92.58 ms
+2026-04-13 07:58:44,579 [INFO] inference.mantis_fast.engine: mantis-fast predict: instruction='pick up the red cube and place it on the blue plate' images=2 state_shape=(1, 32)
+2026-04-13 07:58:44,674 [INFO] inference.mantis_fast.engine: mantis-fast predict done: action_shape=(32, 32) latency=94.62 ms
+2026-04-13 07:58:44,674 [INFO] inference.mantis_fast.engine: mantis-fast benchmark iter=0 latency=97.52 ms
+2026-04-13 07:58:44,674 [INFO] inference.mantis_fast.engine: mantis-fast benchmark summary: mean=97.52 ms min=97.52 ms max=97.52 ms fps=10.25
+2026-04-13 07:58:44,674 [INFO] RobotMain: mantis-fast benchmark stats: {'mean_ms': 97.52403944730759, 'min_ms': 97.52403944730759, 'max_ms': 97.52403944730759, 'fps': 10.253882075304128}
+2026-04-13 07:58:44,675 [INFO] RobotMain: skip_server=true, exiting after warmup/benchmark.
