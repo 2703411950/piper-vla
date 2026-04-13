@@ -10,3 +10,4 @@ log/
 sglang-source/
 .venv/
 .sii/
+.vscode/
