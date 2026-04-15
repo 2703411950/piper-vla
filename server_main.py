@@ -70,7 +70,7 @@ def main():
             warmup=int(benchmark_config.get("warmup", 2)),
             repeats=int(benchmark_config.get("repeats", 5)),
         )
-        logger.info("mantis-fast benchmark stats: %s", benchmark_stats)
+        logger.info("%s benchmark stats: %s", config["engine"].get("type", "engine"), benchmark_stats)
 
     if runtime_config.get("skip_server", False):
         logger.info("skip_server=true, exiting after warmup/benchmark.")

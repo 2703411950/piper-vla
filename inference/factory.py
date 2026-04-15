@@ -32,9 +32,26 @@ def _build_mantis_engine(params: dict) -> EngineBase:
     )
 
 
+def _build_pi05_engine(params: dict) -> EngineBase:
+    from .pi05_engine import PI05Engine
+
+    return PI05Engine(
+        model_path=params["model_path"],
+        device=params.get("device", "cuda"),
+        default_instruction=params.get(
+            "default_instruction",
+            "pick up the red cube and place it on the blue plate",
+        ),
+        fixed_image_key=params.get("fixed_image_key", "observation.images.fixed"),
+        handeye_image_key=params.get("handeye_image_key", "observation.images.handeye"),
+        state_key=params.get("state_key", "observation.state"),
+    )
+
+
 ENGINE_BUILDERS = {
     "MantisFastEngine": _build_mantis_fast_engine,
     "MantisEngine": _build_mantis_engine,
+    "PI05Engine": _build_pi05_engine,
 }
 
 

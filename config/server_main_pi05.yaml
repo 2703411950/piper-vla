@@ -1,0 +1,26 @@
+logging:
+  level: INFO
+  file: log/pi05_server.log
+  format: "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+
+engine:
+  type: PI05Engine
+  params:
+    model_path: /inspire/hdd/global_user/yangyi-253108120173/inspire_shared/mount/advanced-machine-learning-and-deep-learning-applications/cyy/lerobot/outputs/pi05_training_AdjustBottle_h200/checkpoints/030000/pretrained_model
+    device: cuda
+    default_instruction: Adjust bottle pose
+    fixed_image_key: observation.images.fixed
+    handeye_image_key: observation.images.handeye
+    state_key: observation.state
+
+runtime:
+  warmup: true
+  skip_server: true
+
+benchmark:
+  enabled: true
+  warmup: 1
+  repeats: 2
+
+server:
+  port: 8001
